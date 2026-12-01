@@ -45,7 +45,7 @@ const visibleScreen = (p) => p.evaluate(() => [...document.querySelectorAll('.sc
   await crashNow(p, 'mouse'); await waitOver(p);
   assert.strictEqual(await visibleScreen(p), 'over'); await p.waitForTimeout(300);
   const s1 = Number((await p.textContent('#overScore')).replace(/\D/g, '')); assert.ok(s1 > 0);
-  assert.match(await p.textContent('#overBadges'), /New overall record!/); assert.match(await p.textContent('#overBadges'), /Rank #1 of 1/);
+  assert.match(await p.textContent('#overBadges'), /New overall record/); /* (round 24) the label lost its exclamation mark */ assert.match(await p.textContent('#overBadges'), /Rank #1 of 1/);
   await p.click('#btnOverBoard'); assert.strictEqual(await visibleScreen(p), 'board');
   assert.match(await p.textContent('#boardMode'), /This device only/);
   assert.strictEqual(await p.locator('#boardList .lrow').count(), 1);
@@ -75,7 +75,9 @@ const visibleScreen = (p) => p.evaluate(() => [...document.querySelectorAll('.sc
   assert.strictEqual(await p.evaluate(() => document.activeElement.id), 'btnPlay');
   await p.keyboard.press('Enter'); await p.waitForTimeout(200); assert.strictEqual(await visibleScreen(p), 'roster');
   await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowDown');
-  const name = await p.textContent('#pvName'); const want = await p.evaluate(() => window.GAME_CONFIG.roster[9].name); assert.strictEqual(name, want, 'arrow navigation (7 cols: right, right, down = the 10th rider) -> ' + name);
+  // (round 24) the grid's column count follows the layout (5 at 1280x720 since the redesign): right, right, down = rider 2 + cols
+  const cols = await p.evaluate(() => { const k = Array.from(document.querySelectorAll('#grid .tile')); return k.filter((t) => t.offsetTop === k[0].offsetTop).length; });
+  const name = await p.textContent('#pvName'); const want = await p.evaluate((c) => window.GAME_CONFIG.roster[2 + c].name, cols); assert.strictEqual(name, want, `arrow navigation (${cols} cols: right, right, down = rider ${3 + cols}) -> ` + name);
   const focusVisible = await p.evaluate(() => getComputedStyle(document.activeElement).outlineStyle); assert.notStrictEqual(focusVisible, 'none', 'visible focus');
   await p.keyboard.press('Enter'); await p.waitForTimeout(200); assert.strictEqual(await visibleScreen(p), 'charity');
   await p.keyboard.press('ArrowDown'); await p.keyboard.press('Tab'); await p.keyboard.type('Keyboard Kim'); await p.keyboard.press('Enter');

@@ -23,7 +23,7 @@ function startRun() {
   run.myBest = Board.myBest(App.nick);
   run.flags = buildFlags().filter((f) => f.x > run.startX + 200);
   App.paused = false; App.frozen = false; Input.clear(); touchButtons(false); Ctl.down = false; Ctl.origin = null;
-  hudLast = { score: -1, hearts: -1, stage: '' };
+  hudLast = { score: -1, hearts: -1, stage: '' }; hudToneReset();
   renderHudRecord(false);
   hudHint.textContent = howTo(); hudHint.style.opacity = '1'; hudUpgrade(false);
   clearTimeout(hintT); hintT = setTimeout(() => { if (hudHint) hudHint.style.opacity = '0'; }, 5000);
@@ -57,6 +57,27 @@ function updateHud() {
   const st = BIOME[run.seg.id].name + ' · Tricks ' + multText(biomeMult());
   if (st !== hudLast.stage && hudStage) { hudStage.textContent = st; hudLast.stage = st; }
 }
+/* (round 24) the HUD's tone: snow type on dark scenery, ink type on bright skies (High Alps by day, Tundra). A few times a
+   second the scene behind each HUD group is sampled (drawn down to 12x6 px into a tiny canvas) and the group takes
+   the tone with the better worst-case contrast; it switches only when the other tone is clearly better (no flicker). */
+const HUD_TONE = { cv: null, g: null, t: 0, groups: null };
+function hudToneReset() { if (HUD_TONE.groups) for (const q of HUD_TONE.groups) { q.ink = false; q.host.classList.remove(q.cls); } HUD_TONE.t = 0; }
+function hudTone(force) {
+  const tn = performance.now(); if (!force && tn - HUD_TONE.t < 350) return; HUD_TONE.t = tn;
+  if (!HUD_TONE.cv) { HUD_TONE.cv = document.createElement('canvas'); HUD_TONE.cv.width = 12; HUD_TONE.cv.height = 6; HUD_TONE.g = HUD_TONE.cv.getContext('2d');
+    HUD_TONE.groups = [{ el: () => hud.querySelector('.hud-l'), host: hud, cls: 'ink-l', ink: false }, { el: () => hud.querySelector('.hud-btns'), host: hud, cls: 'ink-r', ink: false }, { el: () => hudRec, host: hud, cls: 'ink-rec', ink: false },
+      { el: () => $('bannerHost').firstElementChild, host: hud, cls: 'ink-b', ink: false }, { el: () => $('tbBrake'), host: hud, cls: 'ink-t', ink: false }]; }
+  const k = stage.width / Math.max(1, stage.clientWidth); const g = HUD_TONE.g; const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  for (const q of HUD_TONE.groups) {
+    const e = q.el(); if (!e || e.offsetParent === null) continue; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+    let d; try { g.clearRect(0, 0, 12, 6); g.drawImage(stage, Math.max(0, r.left * k), Math.max(0, r.top * k), r.width * k, r.height * k, 0, 0, 12, 6); d = g.getImageData(0, 0, 12, 6).data; } catch (er) { return; }
+    const ls = []; for (let i = 0; i < d.length; i += 4) ls.push(0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2])); ls.sort((a, b) => a - b);
+    const lo = ls[Math.floor(ls.length * 0.1)]; const hi = ls[Math.floor(ls.length * 0.9)];
+    const snow = (0.891 + 0.05) / (hi + 0.05); const ink = (lo + 0.05) / (0.0164 + 0.05); // worst case of each tone over the brightest / darkest tenth
+    const want = q.ink ? !(snow > ink * 1.3) : ink > snow * 1.3 && snow < 4.5;
+    if (want !== q.ink) { q.ink = want; q.host.classList.toggle(q.cls, want); }
+  }
+}
 // the active upgrade: icon, name and a draining timer bar
 function hudUpgrade(fresh) {
   const u = R && R.up;
@@ -84,8 +105,9 @@ function checkRecord(force) {
 }
 function banner(a, b) {
   const host = $('bannerHost'); host.textContent = ''; App.bannerAt = performance.now(); // callouts keep below it while it shows
-  const d = el('div', 'banner'); d.append(el('div', 'b1', a)); if (b) d.append(el('div', 'b2', b)); host.append(d);
+  const d = el('div', 'banner' + (a === S.newRecord ? ' rec' : '')); d.append(el('div', 'b1', a)); if (b) d.append(el('div', 'b2', b)); host.append(d);
   setTimeout(() => { if (d.parentNode) d.remove(); }, 2700);
+  if (App.screen === 'ride') hudTone(true);
 }
 let toastT = 0;
 function toast(msg) {
@@ -142,8 +164,11 @@ function show(name) {
 /* title */
 function renderTitle() {
   const logo = $('ttl'); logo.textContent = '';
-  const parts = S.title.split(' '); if (parts.length > 1) { logo.append(parts.slice(0, -1).join(' ') + ' '); logo.append(el('span', 'accent', parts[parts.length - 1])); } else logo.textContent = S.title;
-  $('ttlTag').textContent = S.tagline; $('btnPlay').textContent = S.play; $('btnBoard').textContent = S.leaderboard; $('ttlFoot').textContent = S.footer;
+  // (round 24) the wordmark: a leading all-caps word ("MMG") as a small tracked mark over the name in light type
+  const parts = S.title.split(' '); const mark = parts.length > 1 && /^[A-Z0-9&]{2,5}$/.test(parts[0]) ? parts[0] : '';
+  if (mark) { logo.append(el('span', 'wm-mark', mark)); logo.append(el('span', 'sr', ' ')); }
+  logo.append(el('span', 'wm-name', mark ? parts.slice(1).join(' ') : S.title));
+  $('ttlTag').textContent = S.tagline; /* shown on the charity screen as its intro line */ $('btnPlay').textContent = S.play; $('btnBoard').textContent = S.leaderboard; $('ttlFoot').textContent = S.footer;
   const rl = $('ttlRecord'); rl.textContent = '';
   const rec = Board.record();
   if (rec) { rl.append('Record to beat: '); rl.append(el('b', null, fmt(rec.best))); rl.append(' by ' + Board.displayName(rec)); }
@@ -200,7 +225,7 @@ function drawPreview(t) {
   pvCtx.setTransform(1, 0, 0, 1, 0, 0); pvCtx.clearRect(0, 0, cw, ch);
   const sc = Math.min(cw / 90, ch / 110); const L = currentRider().look;
   pvCtx.setTransform(sc, 0, 0, sc, cw * 0.52, ch - 10 * sc);
-  pvCtx.fillStyle = 'rgba(255,255,255,0.55)'; pvCtx.beginPath(); pvCtx.ellipse(0, 1, 40, 5, 0, 0, TAU); pvCtx.fill();
+  pvCtx.fillStyle = 'rgba(31,33,64,0.08)'; pvCtx.beginPath(); pvCtx.ellipse(0, 1, 40, 5, 0, 0, TAU); pvCtx.fill();
   pvCtx.rotate(-0.06);
   { // a rider with a sprite: its race pose here (the big preview shows the neutral pose); the drawn rider otherwise
     const id = currentRider().id; Sprites.want(id);
@@ -219,7 +244,7 @@ function drawPreview(t) {
 /* charity */
 const charEl = $('charities');
 function renderCharity() {
-  $('charH').textContent = S.chooseCharity; $('nickLabel').textContent = S.nickLabel; $('btnStart').textContent = S.startRide; $('howto').textContent = howTo();
+  $('charH').textContent = S.chooseCharity; $('ttlTag').textContent = S.tagline; $('nickLabel').textContent = S.nickLabel; $('btnStart').textContent = S.startRide; $('howto').textContent = howTo();
   const nick = $('nick'); nick.placeholder = S.nickPlaceholder; if (document.activeElement !== nick) nick.value = App.nick;
   $('nickNote').textContent = Board.mode === 'shared' ? 'Shown when your claude.ai name isn’t available. Remembered on this device.' : 'Remembered on this device. You can change it any time.';
   charEl.textContent = '';
@@ -265,22 +290,23 @@ $('btnStart').addEventListener('click', beginFromCharity);
 })();
 
 /* game over */
-const CRASH_TITLES = { rock: 'Rocked!', land: 'Wipeout!', ice: 'The snow bridge gave way!', thinice: 'The snow bridge gave way!', branch: 'Branch!', icicles: 'Icicles!' };
-['crevasse', 'canyon', 'lava', 'stream', 'floe', 'jetty', 'deck', 'quay', 'steps', 'harbour', 'inlet'].forEach((k) => { CRASH_TITLES[k] = 'Into the gorge!'; });
+const CRASH_TITLES = { rock: 'Rocked', land: 'Wipeout', ice: 'The snow bridge gave way', thinice: 'The snow bridge gave way', branch: 'Branch', icicles: 'Icicles' }; // (round 24) without the exclamation marks
+['crevasse', 'canyon', 'lava', 'stream', 'floe', 'jetty', 'deck', 'quay', 'steps', 'harbour', 'inlet'].forEach((k) => { CRASH_TITLES[k] = 'Into the gorge'; });
 function renderOver(r, res, prevRecord) {
   const rider = RIDER_BY_ID[r.rider] || currentRider(); const ch = CHARITY_BY_ID[r.charity];
   const av = $('overAvatar'); av.textContent = ''; av.append(riderThumb(rider, 56)); // the full-body thumb where there is one
-  $('overH').textContent = CRASH_TITLES[r.kind] || 'Wipeout!';
+  $('overH').textContent = CRASH_TITLES[r.kind] || 'Wipeout';
   $('overSub').textContent = rider.name + (ch ? ' · riding for ' + ch.name : '');
   $('overScore').textContent = fmt(r.score);
   const st = $('overStats'); st.textContent = '';
-  [['Distance', fmt(r.metres) + ' m'], ['Hearts', String(r.hearts)], ['Flips', String(r.flips)], ['Reached', r.biome + (r.biomes > 1 ? ' (' + r.biomes + ' places)' : '')]].forEach(([k, v]) => { const s = el('span'); s.append(k + ' '); s.append(el('b', null, v)); st.append(s); });
+  [['Distance', fmt(r.metres) + ' m'], ['Hearts', String(r.hearts)], ['Flips', String(r.flips)]].forEach(([k, v]) => { const s = el('div', 'stat'); s.append(el('dt', null, k)); s.append(el('dd', null, v)); st.append(s); });
+  { const rc = $('overReached'); rc.textContent = ''; rc.append('Reached '); rc.append(el('b', null, r.biome)); if (r.biomes > 1) rc.append(' · ' + r.biomes + ' places'); }
   const bd = $('overBadges'); bd.textContent = ''; const note = $('overNote'); note.textContent = '';
   if (!res) { note.textContent = 'Saving…'; }
   else {
     const prevBest = res.prevBest || 0;
-    if (r.score > 0 && r.score > prevRecord) bd.append(el('span', 'badge rec', 'New overall record!'));
-    else if (r.score > prevBest && prevBest > 0) bd.append(el('span', 'badge', 'New personal best'));
+    if (r.score > 0 && r.score > prevRecord) bd.append(el('span', 'badge rec', 'New overall record'));
+    else if (r.score > prevBest && prevBest > 0) bd.append(el('span', 'badge pb', 'New personal best'));
     else if (prevBest === 0 && r.score > 0) bd.append(el('span', 'badge', 'First run on the board'));
     else bd.append(el('span', 'chip', 'Your best: ' + fmt(prevBest)));
     const key = Board.myKey(r.nick); const best = Math.max(r.score, prevBest);
@@ -352,8 +378,8 @@ const muteBtn = $('btnMute');
 function renderMute() {
   muteBtn.setAttribute('aria-pressed', Sound.muted ? 'true' : 'false'); muteBtn.setAttribute('aria-label', Sound.muted ? 'Unmute sound' : 'Mute sound');
   muteBtn.innerHTML = Sound.muted
-    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
-    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.5a8 8 0 0 1 0 11"/></svg>';
 }
 muteBtn.addEventListener('click', (e) => { e.stopPropagation(); Sound.setMuted(!Sound.muted); renderMute(); muteBtn.blur(); });
 renderMute();
@@ -439,7 +465,7 @@ function frame() {
   if (running) { acc += dt * (Number(DBG.timeScale) > 0 ? clamp(Number(DBG.timeScale), 0.25, 8) : 1); let n = 0; while (acc >= STEP && n < 200) { if (Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt)) { acc = 0; break; } step(STEP); acc -= STEP; n++; } if (n >= 200) acc = 0; }
   shake = Math.max(0, shake - dt * 30);
   render(running ? acc / STEP : 1, dt, clock);
-  if (App.screen === 'ride') { updateHud(); hudUpgrade(false); }
+  if (App.screen === 'ride') { updateHud(); hudUpgrade(false); hudTone(false); }
   if (App.screen === 'roster') drawPreview(clock);
 }
 
@@ -550,6 +576,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
     for (let T = Math.max(seg.x0, 0); T <= end; T += 100) { const xs = rs.map((q) => { const sc = 1; const x = onceXAt(q, seg, T); const w = wOf(q) * sc; return [x - w / 2, x + w / 2]; });
       xs.forEach((a, i) => { const c = (a[0] + a[1]) / 2; if ((a[0] >= 0 && a[1] <= W) || (c > W * 0.3 && c < W * 0.7)) seen[i] = true; }); /* fully in view, or centred (a landmark wider than a phone screen) */ for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) { const o = Math.min(xs[i][1], xs[j][1]) - Math.max(xs[i][0], xs[j][0]); const vis = Math.max(xs[i][0], xs[j][0]) < W && Math.min(xs[i][1], xs[j][1]) > 0; if (vis) worst = Math.max(worst, o); } }
     return { worst: Math.round(worst), seen, layers: rs.map((q) => q.L.src) }; },
+  popupScreen: (text, sx, sy, size) => { popups.push({ text, x: cam.x + (sx - W / 2) / cam.s, y: cam.y + (sy - H / 2) / cam.s, t: 0, col: '#fff', size: size || 1 }); }, // a popup at a screen position (CSS px), for the HUD-overlap check
   riderScreen: () => (R && cam ? { x: W / 2 + (R.x - cam.x) * cam.s, y: H / 2 + (R.y - 30 - cam.y) * cam.s, s: cam.s } : null), // the rider on screen (CSS px), for the challenge crops
   ventPre: () => world.vents.some((v) => { const X = W / 2 + (v.x - cam.x) * cam.s; const ph = (run.t + v.phase) % v.period; return X > W * 0.45 && X < W * 0.75 && ph > v.period - GEYSER.tell * 0.5; }), // a geyser in view near the end of its tell
   ventScreen: () => { const v = world.vents.filter((q) => q.x > R.x - 50).sort((p2, q) => p2.x - q.x)[0]; return v ? { x: W / 2 + (v.x - cam.x) * cam.s, y: H / 2 + (world.ry(v.x) - 60 - cam.y) * cam.s } : null; }, // the next geyser on screen (the tell crop)
@@ -882,3 +909,5 @@ function layoutAudit(seed, toX, biome) {
   for (const it of w.items) { const g = w.ry(it.x); if (!w.gapAt(it.x) && it.y > g - 20) add('item in the snow', it.x, it.kind); if (w.obs.some((o) => Math.abs(o.x - it.x) < o.w * 0.5 + 20 && it.y > w.ry(o.x) - o.h - 20)) add('item inside a hazard', it.x, it.kind); const fp = w.paths.find((q) => FURNITURE.has(q.kind) && it.x > q.bx0 - 20 && it.x < q.bx1 + 20 && it.y > q.yAtX(clamp(it.x, q.bx0, q.bx1)) - 10 && it.y < g); if (fp) add('item inside furniture', it.x, fp.kind); }
   return { n: { decor: standing.length, obs: w.obs.length, paths: w.paths.length, hearts: w.hearts.length, items: w.items.length, cons: w.cons.length, structs: w.structs.length, haz2: w.haz2.length }, bad };
 }
+// (round 24) the canvas popups and callouts use Jost: ask for it early so the first popup does not draw in the fallback
+try { if (document.fonts && document.fonts.load) { document.fonts.load("500 20px Jost"); document.fonts.load("400 20px Jost"); } } catch (e) { /* fall back cleanly */ }

@@ -2,6 +2,9 @@
  * World rendering: terrain, gaps, obstacles (procedural or prop art),
  * rideable paths, upgrades, hearts, decor, the rider and the speed effects.
  * ==================================================================== */
+const UI_SNOW = '#f4f2f7'; const UI_SCARF = '#f08a24'; // (round 24) the UI's snow and scarf, for the canvas popups and callouts
+// (round 24) the canvas text's soft shadow (screen px, like the HUD's): under the thin edge only, never under the fill
+function softShadow(on) { if (on) { ctx.shadowColor = 'rgba(20,18,48,0.5)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 1; } else { ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; } }
 function resize() {
   const rect = stage.getBoundingClientRect();
   W = Math.max(1, rect.width); H = Math.max(1, rect.height); DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -343,7 +346,7 @@ function drawLoop(p, P, t) {
   const gl = ctx.createRadialGradient(rx, ry, 10, rx, ry, 62); gl.addColorStop(0, 'rgba(255,207,90,0)'); gl.addColorStop(0.7, `rgba(255,138,31,${done ? 0.6 : 0.3})`); gl.addColorStop(1, 'rgba(255,207,90,0)');
   ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(rx, ry, 62, 0, TAU); ctx.fill(); ctx.restore();
   ctx.strokeStyle = done ? '#fff1c4' : RIDE; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(rx, ry, 40 * pulse, 0, TAU); ctx.stroke();
-  ctx.fillStyle = RIDE; ctx.font = "800 20px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if (!done) ctx.fillText('TAP', rx, ry);
+  ctx.fillStyle = RIDE; ctx.font = "500 20px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if (!done) ctx.fillText('TAP', rx, ry);
 }
 /* ---------------- decor, ceiling, connectors, vents ---------------- */
 // decor never stands on the riding line: it stands just behind the snow edge (only its foot hidden by the
@@ -614,7 +617,7 @@ function drawFlags(x0, x1, t) {
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fillStyle = '#f2a98e'; ctx.fill(); ctx.clip();
     const im = f.pic; if (im && im.ok) ctx.drawImage(im.img, cx - r * 1.3, cy - r * 1.05, r * 2.6, r * 2.6); else if (im) ctx.drawImage(im.canvas, cx - r, cy - r, r * 2, r * 2);
     ctx.restore(); ctx.lineWidth = 2.5; ctx.strokeStyle = f.record ? '#ffcf5a' : '#fbf3ee'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
-    ctx.font = `800 ${Math.round(13 * big)}px 'DM Sans', system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = `500 ${Math.round(13 * big)}px 'DM Sans', system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#262449'; ctx.fillText(f.label, f.x + 7, gy - ph + 17 * big + wave * 0.5);
   }
 }
@@ -757,30 +760,35 @@ function drawWorld(P, alpha, t) {
   const fs = Math.round(22 / Math.max(0.6, s));
   for (let i = 0; i < popups.length && !SKIP.has('ui'); i++) {
     const p = popups[i]; const a = 1 - clamp((p.t - 0.8) / 0.5, 0, 1);
-    ctx.font = `800 ${Math.round(fs * p.size)}px 'Bricolage Grotesque', system-ui, sans-serif`;
-    const px = inView(p.x, ctx.measureText(p.text).width, cx, s); // (round 17) never cut off at a screen edge
-    ctx.globalAlpha = a; ctx.lineWidth = 5 / s; ctx.strokeStyle = 'rgba(38,36,73,0.85)'; ctx.strokeText(p.text, px, p.y - p.t * 24);
-    ctx.fillStyle = p.col; ctx.fillText(p.text, px, p.y - p.t * 24); ctx.globalAlpha = 1;
+    ctx.font = `500 ${Math.round(fs * p.size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`;
+    const tw = ctx.measureText(p.text).width; const px = inView(p.x, tw, cx, s); // (round 17) never cut off at a screen edge
+    let py = p.y - p.t * 24; { /* the HUD has no plates any more: a popup that would drift into the score or the record line is held just below that group */
+      const ph = W <= 600; const sL = W / 2 + (px - tw / 2 - cx) * s; const sR = sL + tw * s; const sY = H / 2 + (py - cy) * s; const half = fs * p.size * s * 0.6;
+      const floor = sL < 250 ? (ph ? 150 : 118) : sR > W - (ph ? 170 : 290) ? (ph ? 116 : 84) : 0; if (sY - half < floor) py += (floor - (sY - half)) / s; }
+    // (round 24) calm: snow type with a thin soft ink edge (the popup's own colour is kept only as a hint of tint)
+    ctx.globalAlpha = a; ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(p.text, px, py); softShadow(false);
+    ctx.fillStyle = UI_SNOW; ctx.fillText(p.text, px, py); ctx.globalAlpha = 1;
   }
   if (run && run.chain.pts > 0 && !r.crashed && !SKIP.has('ui')) {
     const m = biomeMult(); const txt = 'Chain ' + run.chain.pts + (m > 1 ? ' ' + multText(m) : '');
-    const pulse = 1 + Math.max(0, 0.25 - run.chainShowT) * 1.2;
-    ctx.font = `800 ${Math.round(fs * 0.85 * pulse)}px 'Bricolage Grotesque', system-ui, sans-serif`;
+    const pulse = 1; // (round 24) no pulse
+    ctx.font = `500 ${Math.round(fs * 0.85 * pulse)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`;
     const tx = inView(r.x, ctx.measureText(txt).width, cx, s); const ty = r.y - 165 / Math.max(0.8, s); // (round 17) above the popups, below the callout
-    ctx.lineWidth = 5 / s; ctx.strokeStyle = 'rgba(38,36,73,0.85)'; ctx.strokeText(txt, tx, ty); ctx.fillStyle = '#ff8a1f'; ctx.fillText(txt, tx, ty);
+    ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(txt, tx, ty); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(txt, tx, ty);
+    ctx.fillStyle = UI_SCARF; ctx.fillRect(tx - 12 / s, ty + fs * 0.55, 24 / s, 2 / s); // the scarf hairline under the running chain
   }
   ctx.restore();
   // the trick callout, in screen space next to the rider so it stays legible at any zoom
   if (run && run.callout && !demo && !SKIP.has('ui')) {
-    const c = run.callout; const a = 1 - clamp((c.t - 1.1) / 0.5, 0, 1); const pop = 1 + Math.max(0, 0.18 - c.t) * 2;
+    const c = run.callout; const a = 1 - clamp((c.t - 1.1) / 0.5, 0, 1); const pop = 1; // (round 24) no pop
     const rx = (r.x - cx) * s + W / 2; const ry = Math.max(W < H ? 128 : 70, (r.y - cy) * s + H / 2 - Math.max(150 * s + 44, H * 0.26) - c.t * 16); // (round 17) well above the rider and the line ahead, also on a phone
     const size = clamp(Math.round(Math.min(W, H) * 0.05), 20, 34) * pop;
     const ry2 = App.bannerAt && performance.now() - App.bannerAt < 2700 ? Math.min((r.y - cy) * s + H / 2 - 60, Math.max(ry, H * 0.37 + size)) : ry; // under the scene banner while it shows (22-34 % of the height), still above the rider
     ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
-    const tw = (ctx.font = `800 ${Math.round(size)}px 'Bricolage Grotesque', system-ui, sans-serif`, ctx.measureText(c.text).width); let tx = clamp(clamp(rx + W * 0.12, W * 0.3, W * 0.72), tw / 2 + 10, W - tw / 2 - 10); if (ry2 < 130 && W > H) tx = Math.min(W - tw / 2 - 10, Math.max(tx, 236 + tw / 2)); // (round 18) high up: clear of the score block on the left
-    ctx.font = `800 ${Math.round(size)}px 'Bricolage Grotesque', system-ui, sans-serif`; ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(38,36,73,0.9)';
-    ctx.strokeText(c.text, tx, ry2); ctx.fillStyle = '#fbf3ee'; ctx.fillText(c.text, tx, ry2);
-    ctx.font = `800 ${Math.round(size * 0.8)}px 'Bricolage Grotesque', system-ui, sans-serif`; ctx.strokeText('+' + fmt(c.pts), tx, ry2 + size * 0.95); ctx.fillStyle = '#ffcf5a'; ctx.fillText('+' + fmt(c.pts), tx, ry2 + size * 0.95);
+    const tw = (ctx.font = `500 ${Math.round(size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`, ctx.measureText(c.text).width); let tx = clamp(clamp(rx + W * 0.12, W * 0.3, W * 0.72), tw / 2 + 10, W - tw / 2 - 10); if (ry2 < 130 && W > H) tx = Math.min(W - tw / 2 - 10, Math.max(tx, 236 + tw / 2)); // (round 18) high up: clear of the score block on the left
+    ctx.font = `500 ${Math.round(size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; ctx.lineWidth = 1.75; ctx.strokeStyle = 'rgba(31,33,64,0.75)';
+    softShadow(true); ctx.strokeText(c.text, tx, ry2); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(c.text, tx, ry2);
+    ctx.font = `500 ${Math.round(size * 0.8)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; softShadow(true); ctx.strokeText('+' + fmt(c.pts), tx, ry2 + size * 0.95); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText('+' + fmt(c.pts), tx, ry2 + size * 0.95);
     ctx.restore();
   }
 }
@@ -832,7 +840,7 @@ function render(alpha, dt, t) {
   if (SKIP.has('backdrop')) { ctx.fillStyle = '#88a'; ctx.fillRect(0, 0, W, H); } else if (Quality.lowBD) drawBackdropLow(t, dt); else drawBackdrop(t, dt);
   const P = Backdrop.P;
   if (!SKIP.has('world')) drawWorld(P, alpha, t);
-  if (!SKIP.has('fg')) drawForeground(t);
+  if (!SKIP.has('fg') && !(demo && App.screen === 'title')) drawForeground(t); // (round 24) the demo behind the title has no foreground layer: nothing crosses the wordmark
   const speed = R ? (R.att ? R.att.v : Math.hypot(R.vx, R.vy)) : 0;
   if (!SKIP.has('weather')) drawWeather(dt, P, R && !R.crashed ? speed : 200, world.biomeAt(cam.trackX));
   // the board's sound: snow while the board touches snow, the grind while on a rail-like path; silent in the air, in a

@@ -372,7 +372,7 @@ function drawSkiJump(st, P, t) {
   // the take-off table's edge, and the K-line across the landing hill (red: the Pro one; blue: the easy one)
   ctx.fillStyle = RIDE; ctx.fillRect(e.x - 4, e.y - 2, 6, 22);
   if (st.k) { const k = st.k; const ky = w.ry(k); ctx.save(); ctx.translate(k, ky); ctx.rotate(Math.atan(w.slope(k))); ctx.fillStyle = st.hard ? 'rgba(220,60,50,0.85)' : 'rgba(60,110,210,0.8)'; ctx.fillRect(-4, -3, 8, 12); ctx.restore();
-    ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : 'rgb(52,96,190)'; ctx.fillRect(k - 2, ky - 56, 4, 56); ctx.fillRect(k - 2, ky - 58, 26, 18); ctx.fillStyle = '#fff'; ctx.font = "800 14px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', k + 11, ky - 49); }
+    ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : 'rgb(52,96,190)'; ctx.fillRect(k - 2, ky - 56, 4, 56); ctx.fillRect(k - 2, ky - 58, 26, 18); ctx.fillStyle = '#fff'; ctx.font = "500 14px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', k + 11, ky - 49); }
 }
 function drawShip(st, P, t) {
   const w = world; const L = st.line; const hull = rgbStr(mixRgb([70, 58, 62], P.deep, 0.35)); const hullHi = rgbStr(mixRgb([150, 64, 56], P.dark, 0.3)); const wood = rgbStr(mixRgb([150, 116, 86], P.mid, 0.3)); const mast = rgbStr(mixRgb([110, 84, 64], P.deep, 0.3));
@@ -561,8 +561,8 @@ function drawSkiHill(st, P, t) {
   for (let i = 0; i < 6; i++) { const xf = xk + 200 + i * 260; const g = w.ry(xf); ctx.fillStyle = steel; ctx.fillRect(xf - 2, g - 120, 4, 124); ctx.fillStyle = ['rgb(214,64,54)', 'rgb(250,250,250)', 'rgb(40,80,160)'][i % 3]; const wave = Math.sin(t * 3 + i) * 6; ctx.beginPath(); ctx.moveTo(xf + 2, g - 120); ctx.lineTo(xf + 46, g - 110 + wave); ctx.lineTo(xf + 2, g - 98); ctx.closePath(); ctx.fill(); }
   // the K-line and the distance boards (metres from the table) every 10 m
   const gk = w.ry(xk); ctx.save(); ctx.translate(xk, gk); ctx.rotate(Math.atan(w.slope(xk))); ctx.fillStyle = 'rgb(214,40,40)'; ctx.fillRect(-4, -2, 8, 14); ctx.restore();
-  ctx.fillStyle = 'rgb(214,40,40)'; ctx.fillRect(xk - 3, gk - 70, 6, 70); ctx.fillRect(xk - 22, gk - 96, 44, 28); ctx.fillStyle = '#fff'; ctx.font = "800 18px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', xk, gk - 82);
-  ctx.font = "700 13px 'Bricolage Grotesque', system-ui, sans-serif";
+  ctx.fillStyle = 'rgb(214,40,40)'; ctx.fillRect(xk - 3, gk - 70, 6, 70); ctx.fillRect(xk - 22, gk - 96, 44, 28); ctx.fillStyle = '#fff'; ctx.font = "500 18px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', xk, gk - 82);
+  ctx.font = "500 13px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif";
   for (let m = Math.ceil((xk - 1400 - st.lipX) / PX_PER_M / 10) * 10; st.lipX + m * PX_PER_M < xk + 900; m += 10) { const xb = st.lipX + m * PX_PER_M; if (Math.abs(xb - xk) < 40) continue; const g = w.ry(xb); ctx.fillStyle = rgbStr(mixRgb([40, 80, 160], P.deep, 0.2)); ctx.fillRect(xb - 2, g - 46, 4, 46); ctx.fillRect(xb - 20, g - 64, 40, 20); ctx.fillStyle = '#fff'; ctx.fillText(String(m), xb, g - 54); }
   ctx.fillStyle = RIDE; ctx.fillRect(st.lipX - 3, st.lipY - 2, 6, 14); // the table's edge
 }
@@ -570,9 +570,9 @@ function drawRamp(st, P, t) {
   if (st.style === 'oslo') { drawSkiHill(st, P, t); return; }
   const w = world; const top = st.top; const steel = rgbStr(mixRgb(P.deep, P.dark, 0.4));
   // a start banner on two poles at the top of the snow face, red and blue marker poles down it, a timing banner at the lip
-  const gy0 = w.ry(top.x); ctx.fillStyle = steel; ctx.fillRect(top.x - 70, gy0 - 150, 6, 160); ctx.fillRect(top.x + 64, gy0 - 150, 6, 160); ctx.fillStyle = rgbStr(mixRgb([220, 70, 60], P.accent, 0.2)); ctx.fillRect(top.x - 72, gy0 - 152, 144, 28); ctx.fillStyle = '#fff'; ctx.font = "800 18px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('START', top.x, gy0 - 138);
+  const gy0 = w.ry(top.x); ctx.fillStyle = steel; ctx.fillRect(top.x - 70, gy0 - 150, 6, 160); ctx.fillRect(top.x + 64, gy0 - 150, 6, 160); ctx.fillStyle = rgbStr(mixRgb([220, 70, 60], P.accent, 0.2)); ctx.fillRect(top.x - 72, gy0 - 152, 144, 28); ctx.fillStyle = '#fff'; ctx.font = "500 18px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('START', top.x, gy0 - 138);
   for (let x = top.x + 200, k = 0; x < st.lipX - 120; x += 220, k++) { const gy = w.ry(x); ctx.fillStyle = k % 2 ? 'rgb(60,110,210)' : 'rgb(214,64,54)'; ctx.fillRect(x - 3, gy - 70, 6, 78); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(x - 4, gy - 73, 8, 4); }
-  const gl = w.ry(st.lipX - 60); ctx.fillStyle = steel; ctx.fillRect(st.lipX - 64, gl - 190, 6, 200); ctx.fillRect(st.lipX + 26, gl - 190, 6, 196); ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : rgbStr(mixRgb(P.accent, [240, 160, 60], 0.4)); ctx.fillRect(st.lipX - 66, gl - 196, 100, 26); ctx.fillStyle = st.hard ? '#fff' : rgbStr(P.deep); ctx.font = "800 14px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.fillText((st.hard ? 'PRO AIR ' : 'AIR ') + st.air.toFixed(1) + ' s', st.lipX - 16, gl - 183); // the timing banner over the lip
+  const gl = w.ry(st.lipX - 60); ctx.fillStyle = steel; ctx.fillRect(st.lipX - 64, gl - 190, 6, 200); ctx.fillRect(st.lipX + 26, gl - 190, 6, 196); ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : rgbStr(mixRgb(P.accent, [240, 160, 60], 0.4)); ctx.fillRect(st.lipX - 66, gl - 196, 100, 26); ctx.fillStyle = st.hard ? '#fff' : rgbStr(P.deep); ctx.font = "500 14px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.fillText((st.hard ? 'PRO AIR ' : 'AIR ') + st.air.toFixed(1) + ' s', st.lipX - 16, gl - 183); // the timing banner over the lip
   ctx.fillStyle = RIDE; ctx.fillRect(st.lipX - 3, st.lipY - 2, 6, 14); // the lip edge
 }
 

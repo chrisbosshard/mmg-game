@@ -2663,7 +2663,7 @@ function drawSkiJump(st, P, t) {
   // the take-off table's edge, and the K-line across the landing hill (red: the Pro one; blue: the easy one)
   ctx.fillStyle = RIDE; ctx.fillRect(e.x - 4, e.y - 2, 6, 22);
   if (st.k) { const k = st.k; const ky = w.ry(k); ctx.save(); ctx.translate(k, ky); ctx.rotate(Math.atan(w.slope(k))); ctx.fillStyle = st.hard ? 'rgba(220,60,50,0.85)' : 'rgba(60,110,210,0.8)'; ctx.fillRect(-4, -3, 8, 12); ctx.restore();
-    ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : 'rgb(52,96,190)'; ctx.fillRect(k - 2, ky - 56, 4, 56); ctx.fillRect(k - 2, ky - 58, 26, 18); ctx.fillStyle = '#fff'; ctx.font = "800 14px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', k + 11, ky - 49); }
+    ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : 'rgb(52,96,190)'; ctx.fillRect(k - 2, ky - 56, 4, 56); ctx.fillRect(k - 2, ky - 58, 26, 18); ctx.fillStyle = '#fff'; ctx.font = "500 14px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', k + 11, ky - 49); }
 }
 function drawShip(st, P, t) {
   const w = world; const L = st.line; const hull = rgbStr(mixRgb([70, 58, 62], P.deep, 0.35)); const hullHi = rgbStr(mixRgb([150, 64, 56], P.dark, 0.3)); const wood = rgbStr(mixRgb([150, 116, 86], P.mid, 0.3)); const mast = rgbStr(mixRgb([110, 84, 64], P.deep, 0.3));
@@ -2852,8 +2852,8 @@ function drawSkiHill(st, P, t) {
   for (let i = 0; i < 6; i++) { const xf = xk + 200 + i * 260; const g = w.ry(xf); ctx.fillStyle = steel; ctx.fillRect(xf - 2, g - 120, 4, 124); ctx.fillStyle = ['rgb(214,64,54)', 'rgb(250,250,250)', 'rgb(40,80,160)'][i % 3]; const wave = Math.sin(t * 3 + i) * 6; ctx.beginPath(); ctx.moveTo(xf + 2, g - 120); ctx.lineTo(xf + 46, g - 110 + wave); ctx.lineTo(xf + 2, g - 98); ctx.closePath(); ctx.fill(); }
   // the K-line and the distance boards (metres from the table) every 10 m
   const gk = w.ry(xk); ctx.save(); ctx.translate(xk, gk); ctx.rotate(Math.atan(w.slope(xk))); ctx.fillStyle = 'rgb(214,40,40)'; ctx.fillRect(-4, -2, 8, 14); ctx.restore();
-  ctx.fillStyle = 'rgb(214,40,40)'; ctx.fillRect(xk - 3, gk - 70, 6, 70); ctx.fillRect(xk - 22, gk - 96, 44, 28); ctx.fillStyle = '#fff'; ctx.font = "800 18px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', xk, gk - 82);
-  ctx.font = "700 13px 'Bricolage Grotesque', system-ui, sans-serif";
+  ctx.fillStyle = 'rgb(214,40,40)'; ctx.fillRect(xk - 3, gk - 70, 6, 70); ctx.fillRect(xk - 22, gk - 96, 44, 28); ctx.fillStyle = '#fff'; ctx.font = "500 18px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', xk, gk - 82);
+  ctx.font = "500 13px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif";
   for (let m = Math.ceil((xk - 1400 - st.lipX) / PX_PER_M / 10) * 10; st.lipX + m * PX_PER_M < xk + 900; m += 10) { const xb = st.lipX + m * PX_PER_M; if (Math.abs(xb - xk) < 40) continue; const g = w.ry(xb); ctx.fillStyle = rgbStr(mixRgb([40, 80, 160], P.deep, 0.2)); ctx.fillRect(xb - 2, g - 46, 4, 46); ctx.fillRect(xb - 20, g - 64, 40, 20); ctx.fillStyle = '#fff'; ctx.fillText(String(m), xb, g - 54); }
   ctx.fillStyle = RIDE; ctx.fillRect(st.lipX - 3, st.lipY - 2, 6, 14); // the table's edge
 }
@@ -2861,9 +2861,9 @@ function drawRamp(st, P, t) {
   if (st.style === 'oslo') { drawSkiHill(st, P, t); return; }
   const w = world; const top = st.top; const steel = rgbStr(mixRgb(P.deep, P.dark, 0.4));
   // a start banner on two poles at the top of the snow face, red and blue marker poles down it, a timing banner at the lip
-  const gy0 = w.ry(top.x); ctx.fillStyle = steel; ctx.fillRect(top.x - 70, gy0 - 150, 6, 160); ctx.fillRect(top.x + 64, gy0 - 150, 6, 160); ctx.fillStyle = rgbStr(mixRgb([220, 70, 60], P.accent, 0.2)); ctx.fillRect(top.x - 72, gy0 - 152, 144, 28); ctx.fillStyle = '#fff'; ctx.font = "800 18px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('START', top.x, gy0 - 138);
+  const gy0 = w.ry(top.x); ctx.fillStyle = steel; ctx.fillRect(top.x - 70, gy0 - 150, 6, 160); ctx.fillRect(top.x + 64, gy0 - 150, 6, 160); ctx.fillStyle = rgbStr(mixRgb([220, 70, 60], P.accent, 0.2)); ctx.fillRect(top.x - 72, gy0 - 152, 144, 28); ctx.fillStyle = '#fff'; ctx.font = "500 18px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('START', top.x, gy0 - 138);
   for (let x = top.x + 200, k = 0; x < st.lipX - 120; x += 220, k++) { const gy = w.ry(x); ctx.fillStyle = k % 2 ? 'rgb(60,110,210)' : 'rgb(214,64,54)'; ctx.fillRect(x - 3, gy - 70, 6, 78); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(x - 4, gy - 73, 8, 4); }
-  const gl = w.ry(st.lipX - 60); ctx.fillStyle = steel; ctx.fillRect(st.lipX - 64, gl - 190, 6, 200); ctx.fillRect(st.lipX + 26, gl - 190, 6, 196); ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : rgbStr(mixRgb(P.accent, [240, 160, 60], 0.4)); ctx.fillRect(st.lipX - 66, gl - 196, 100, 26); ctx.fillStyle = st.hard ? '#fff' : rgbStr(P.deep); ctx.font = "800 14px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.fillText((st.hard ? 'PRO AIR ' : 'AIR ') + st.air.toFixed(1) + ' s', st.lipX - 16, gl - 183); // the timing banner over the lip
+  const gl = w.ry(st.lipX - 60); ctx.fillStyle = steel; ctx.fillRect(st.lipX - 64, gl - 190, 6, 200); ctx.fillRect(st.lipX + 26, gl - 190, 6, 196); ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : rgbStr(mixRgb(P.accent, [240, 160, 60], 0.4)); ctx.fillRect(st.lipX - 66, gl - 196, 100, 26); ctx.fillStyle = st.hard ? '#fff' : rgbStr(P.deep); ctx.font = "500 14px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.fillText((st.hard ? 'PRO AIR ' : 'AIR ') + st.air.toFixed(1) + ' s', st.lipX - 16, gl - 183); // the timing banner over the lip
   ctx.fillStyle = RIDE; ctx.fillRect(st.lipX - 3, st.lipY - 2, 6, 14); // the lip edge
 }
 
@@ -5676,6 +5676,9 @@ function pClouds(c, o) {
  * World rendering: terrain, gaps, obstacles (procedural or prop art),
  * rideable paths, upgrades, hearts, decor, the rider and the speed effects.
  * ==================================================================== */
+const UI_SNOW = '#f4f2f7'; const UI_SCARF = '#f08a24'; // (round 24) the UI's snow and scarf, for the canvas popups and callouts
+// (round 24) the canvas text's soft shadow (screen px, like the HUD's): under the thin edge only, never under the fill
+function softShadow(on) { if (on) { ctx.shadowColor = 'rgba(20,18,48,0.5)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 1; } else { ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; } }
 function resize() {
   const rect = stage.getBoundingClientRect();
   W = Math.max(1, rect.width); H = Math.max(1, rect.height); DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -6017,7 +6020,7 @@ function drawLoop(p, P, t) {
   const gl = ctx.createRadialGradient(rx, ry, 10, rx, ry, 62); gl.addColorStop(0, 'rgba(255,207,90,0)'); gl.addColorStop(0.7, `rgba(255,138,31,${done ? 0.6 : 0.3})`); gl.addColorStop(1, 'rgba(255,207,90,0)');
   ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(rx, ry, 62, 0, TAU); ctx.fill(); ctx.restore();
   ctx.strokeStyle = done ? '#fff1c4' : RIDE; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(rx, ry, 40 * pulse, 0, TAU); ctx.stroke();
-  ctx.fillStyle = RIDE; ctx.font = "800 20px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if (!done) ctx.fillText('TAP', rx, ry);
+  ctx.fillStyle = RIDE; ctx.font = "500 20px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if (!done) ctx.fillText('TAP', rx, ry);
 }
 /* ---------------- decor, ceiling, connectors, vents ---------------- */
 // decor never stands on the riding line: it stands just behind the snow edge (only its foot hidden by the
@@ -6288,7 +6291,7 @@ function drawFlags(x0, x1, t) {
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fillStyle = '#f2a98e'; ctx.fill(); ctx.clip();
     const im = f.pic; if (im && im.ok) ctx.drawImage(im.img, cx - r * 1.3, cy - r * 1.05, r * 2.6, r * 2.6); else if (im) ctx.drawImage(im.canvas, cx - r, cy - r, r * 2, r * 2);
     ctx.restore(); ctx.lineWidth = 2.5; ctx.strokeStyle = f.record ? '#ffcf5a' : '#fbf3ee'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
-    ctx.font = `800 ${Math.round(13 * big)}px 'DM Sans', system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = `500 ${Math.round(13 * big)}px 'DM Sans', system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#262449'; ctx.fillText(f.label, f.x + 7, gy - ph + 17 * big + wave * 0.5);
   }
 }
@@ -6431,30 +6434,35 @@ function drawWorld(P, alpha, t) {
   const fs = Math.round(22 / Math.max(0.6, s));
   for (let i = 0; i < popups.length && !SKIP.has('ui'); i++) {
     const p = popups[i]; const a = 1 - clamp((p.t - 0.8) / 0.5, 0, 1);
-    ctx.font = `800 ${Math.round(fs * p.size)}px 'Bricolage Grotesque', system-ui, sans-serif`;
-    const px = inView(p.x, ctx.measureText(p.text).width, cx, s); // (round 17) never cut off at a screen edge
-    ctx.globalAlpha = a; ctx.lineWidth = 5 / s; ctx.strokeStyle = 'rgba(38,36,73,0.85)'; ctx.strokeText(p.text, px, p.y - p.t * 24);
-    ctx.fillStyle = p.col; ctx.fillText(p.text, px, p.y - p.t * 24); ctx.globalAlpha = 1;
+    ctx.font = `500 ${Math.round(fs * p.size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`;
+    const tw = ctx.measureText(p.text).width; const px = inView(p.x, tw, cx, s); // (round 17) never cut off at a screen edge
+    let py = p.y - p.t * 24; { /* the HUD has no plates any more: a popup that would drift into the score or the record line is held just below that group */
+      const ph = W <= 600; const sL = W / 2 + (px - tw / 2 - cx) * s; const sR = sL + tw * s; const sY = H / 2 + (py - cy) * s; const half = fs * p.size * s * 0.6;
+      const floor = sL < 250 ? (ph ? 150 : 118) : sR > W - (ph ? 170 : 290) ? (ph ? 116 : 84) : 0; if (sY - half < floor) py += (floor - (sY - half)) / s; }
+    // (round 24) calm: snow type with a thin soft ink edge (the popup's own colour is kept only as a hint of tint)
+    ctx.globalAlpha = a; ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(p.text, px, py); softShadow(false);
+    ctx.fillStyle = UI_SNOW; ctx.fillText(p.text, px, py); ctx.globalAlpha = 1;
   }
   if (run && run.chain.pts > 0 && !r.crashed && !SKIP.has('ui')) {
     const m = biomeMult(); const txt = 'Chain ' + run.chain.pts + (m > 1 ? ' ' + multText(m) : '');
-    const pulse = 1 + Math.max(0, 0.25 - run.chainShowT) * 1.2;
-    ctx.font = `800 ${Math.round(fs * 0.85 * pulse)}px 'Bricolage Grotesque', system-ui, sans-serif`;
+    const pulse = 1; // (round 24) no pulse
+    ctx.font = `500 ${Math.round(fs * 0.85 * pulse)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`;
     const tx = inView(r.x, ctx.measureText(txt).width, cx, s); const ty = r.y - 165 / Math.max(0.8, s); // (round 17) above the popups, below the callout
-    ctx.lineWidth = 5 / s; ctx.strokeStyle = 'rgba(38,36,73,0.85)'; ctx.strokeText(txt, tx, ty); ctx.fillStyle = '#ff8a1f'; ctx.fillText(txt, tx, ty);
+    ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(txt, tx, ty); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(txt, tx, ty);
+    ctx.fillStyle = UI_SCARF; ctx.fillRect(tx - 12 / s, ty + fs * 0.55, 24 / s, 2 / s); // the scarf hairline under the running chain
   }
   ctx.restore();
   // the trick callout, in screen space next to the rider so it stays legible at any zoom
   if (run && run.callout && !demo && !SKIP.has('ui')) {
-    const c = run.callout; const a = 1 - clamp((c.t - 1.1) / 0.5, 0, 1); const pop = 1 + Math.max(0, 0.18 - c.t) * 2;
+    const c = run.callout; const a = 1 - clamp((c.t - 1.1) / 0.5, 0, 1); const pop = 1; // (round 24) no pop
     const rx = (r.x - cx) * s + W / 2; const ry = Math.max(W < H ? 128 : 70, (r.y - cy) * s + H / 2 - Math.max(150 * s + 44, H * 0.26) - c.t * 16); // (round 17) well above the rider and the line ahead, also on a phone
     const size = clamp(Math.round(Math.min(W, H) * 0.05), 20, 34) * pop;
     const ry2 = App.bannerAt && performance.now() - App.bannerAt < 2700 ? Math.min((r.y - cy) * s + H / 2 - 60, Math.max(ry, H * 0.37 + size)) : ry; // under the scene banner while it shows (22-34 % of the height), still above the rider
     ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
-    const tw = (ctx.font = `800 ${Math.round(size)}px 'Bricolage Grotesque', system-ui, sans-serif`, ctx.measureText(c.text).width); let tx = clamp(clamp(rx + W * 0.12, W * 0.3, W * 0.72), tw / 2 + 10, W - tw / 2 - 10); if (ry2 < 130 && W > H) tx = Math.min(W - tw / 2 - 10, Math.max(tx, 236 + tw / 2)); // (round 18) high up: clear of the score block on the left
-    ctx.font = `800 ${Math.round(size)}px 'Bricolage Grotesque', system-ui, sans-serif`; ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(38,36,73,0.9)';
-    ctx.strokeText(c.text, tx, ry2); ctx.fillStyle = '#fbf3ee'; ctx.fillText(c.text, tx, ry2);
-    ctx.font = `800 ${Math.round(size * 0.8)}px 'Bricolage Grotesque', system-ui, sans-serif`; ctx.strokeText('+' + fmt(c.pts), tx, ry2 + size * 0.95); ctx.fillStyle = '#ffcf5a'; ctx.fillText('+' + fmt(c.pts), tx, ry2 + size * 0.95);
+    const tw = (ctx.font = `500 ${Math.round(size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`, ctx.measureText(c.text).width); let tx = clamp(clamp(rx + W * 0.12, W * 0.3, W * 0.72), tw / 2 + 10, W - tw / 2 - 10); if (ry2 < 130 && W > H) tx = Math.min(W - tw / 2 - 10, Math.max(tx, 236 + tw / 2)); // (round 18) high up: clear of the score block on the left
+    ctx.font = `500 ${Math.round(size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; ctx.lineWidth = 1.75; ctx.strokeStyle = 'rgba(31,33,64,0.75)';
+    softShadow(true); ctx.strokeText(c.text, tx, ry2); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(c.text, tx, ry2);
+    ctx.font = `500 ${Math.round(size * 0.8)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; softShadow(true); ctx.strokeText('+' + fmt(c.pts), tx, ry2 + size * 0.95); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText('+' + fmt(c.pts), tx, ry2 + size * 0.95);
     ctx.restore();
   }
 }
@@ -6506,7 +6514,7 @@ function render(alpha, dt, t) {
   if (SKIP.has('backdrop')) { ctx.fillStyle = '#88a'; ctx.fillRect(0, 0, W, H); } else if (Quality.lowBD) drawBackdropLow(t, dt); else drawBackdrop(t, dt);
   const P = Backdrop.P;
   if (!SKIP.has('world')) drawWorld(P, alpha, t);
-  if (!SKIP.has('fg')) drawForeground(t);
+  if (!SKIP.has('fg') && !(demo && App.screen === 'title')) drawForeground(t); // (round 24) the demo behind the title has no foreground layer: nothing crosses the wordmark
   const speed = R ? (R.att ? R.att.v : Math.hypot(R.vx, R.vy)) : 0;
   if (!SKIP.has('weather')) drawWeather(dt, P, R && !R.crashed ? speed : 200, world.biomeAt(cam.trackX));
   // the board's sound: snow while the board touches snow, the grind while on a rail-like path; silent in the air, in a
@@ -6542,7 +6550,7 @@ function startRun() {
   run.myBest = Board.myBest(App.nick);
   run.flags = buildFlags().filter((f) => f.x > run.startX + 200);
   App.paused = false; App.frozen = false; Input.clear(); touchButtons(false); Ctl.down = false; Ctl.origin = null;
-  hudLast = { score: -1, hearts: -1, stage: '' };
+  hudLast = { score: -1, hearts: -1, stage: '' }; hudToneReset();
   renderHudRecord(false);
   hudHint.textContent = howTo(); hudHint.style.opacity = '1'; hudUpgrade(false);
   clearTimeout(hintT); hintT = setTimeout(() => { if (hudHint) hudHint.style.opacity = '0'; }, 5000);
@@ -6576,6 +6584,27 @@ function updateHud() {
   const st = BIOME[run.seg.id].name + ' · Tricks ' + multText(biomeMult());
   if (st !== hudLast.stage && hudStage) { hudStage.textContent = st; hudLast.stage = st; }
 }
+/* (round 24) the HUD's tone: snow type on dark scenery, ink type on bright skies (High Alps by day, Tundra). A few times a
+   second the scene behind each HUD group is sampled (drawn down to 12x6 px into a tiny canvas) and the group takes
+   the tone with the better worst-case contrast; it switches only when the other tone is clearly better (no flicker). */
+const HUD_TONE = { cv: null, g: null, t: 0, groups: null };
+function hudToneReset() { if (HUD_TONE.groups) for (const q of HUD_TONE.groups) { q.ink = false; q.host.classList.remove(q.cls); } HUD_TONE.t = 0; }
+function hudTone(force) {
+  const tn = performance.now(); if (!force && tn - HUD_TONE.t < 350) return; HUD_TONE.t = tn;
+  if (!HUD_TONE.cv) { HUD_TONE.cv = document.createElement('canvas'); HUD_TONE.cv.width = 12; HUD_TONE.cv.height = 6; HUD_TONE.g = HUD_TONE.cv.getContext('2d');
+    HUD_TONE.groups = [{ el: () => hud.querySelector('.hud-l'), host: hud, cls: 'ink-l', ink: false }, { el: () => hud.querySelector('.hud-btns'), host: hud, cls: 'ink-r', ink: false }, { el: () => hudRec, host: hud, cls: 'ink-rec', ink: false },
+      { el: () => $('bannerHost').firstElementChild, host: hud, cls: 'ink-b', ink: false }, { el: () => $('tbBrake'), host: hud, cls: 'ink-t', ink: false }]; }
+  const k = stage.width / Math.max(1, stage.clientWidth); const g = HUD_TONE.g; const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  for (const q of HUD_TONE.groups) {
+    const e = q.el(); if (!e || e.offsetParent === null) continue; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+    let d; try { g.clearRect(0, 0, 12, 6); g.drawImage(stage, Math.max(0, r.left * k), Math.max(0, r.top * k), r.width * k, r.height * k, 0, 0, 12, 6); d = g.getImageData(0, 0, 12, 6).data; } catch (er) { return; }
+    const ls = []; for (let i = 0; i < d.length; i += 4) ls.push(0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2])); ls.sort((a, b) => a - b);
+    const lo = ls[Math.floor(ls.length * 0.1)]; const hi = ls[Math.floor(ls.length * 0.9)];
+    const snow = (0.891 + 0.05) / (hi + 0.05); const ink = (lo + 0.05) / (0.0164 + 0.05); // worst case of each tone over the brightest / darkest tenth
+    const want = q.ink ? !(snow > ink * 1.3) : ink > snow * 1.3 && snow < 4.5;
+    if (want !== q.ink) { q.ink = want; q.host.classList.toggle(q.cls, want); }
+  }
+}
 // the active upgrade: icon, name and a draining timer bar
 function hudUpgrade(fresh) {
   const u = R && R.up;
@@ -6603,8 +6632,9 @@ function checkRecord(force) {
 }
 function banner(a, b) {
   const host = $('bannerHost'); host.textContent = ''; App.bannerAt = performance.now(); // callouts keep below it while it shows
-  const d = el('div', 'banner'); d.append(el('div', 'b1', a)); if (b) d.append(el('div', 'b2', b)); host.append(d);
+  const d = el('div', 'banner' + (a === S.newRecord ? ' rec' : '')); d.append(el('div', 'b1', a)); if (b) d.append(el('div', 'b2', b)); host.append(d);
   setTimeout(() => { if (d.parentNode) d.remove(); }, 2700);
+  if (App.screen === 'ride') hudTone(true);
 }
 let toastT = 0;
 function toast(msg) {
@@ -6661,8 +6691,11 @@ function show(name) {
 /* title */
 function renderTitle() {
   const logo = $('ttl'); logo.textContent = '';
-  const parts = S.title.split(' '); if (parts.length > 1) { logo.append(parts.slice(0, -1).join(' ') + ' '); logo.append(el('span', 'accent', parts[parts.length - 1])); } else logo.textContent = S.title;
-  $('ttlTag').textContent = S.tagline; $('btnPlay').textContent = S.play; $('btnBoard').textContent = S.leaderboard; $('ttlFoot').textContent = S.footer;
+  // (round 24) the wordmark: a leading all-caps word ("MMG") as a small tracked mark over the name in light type
+  const parts = S.title.split(' '); const mark = parts.length > 1 && /^[A-Z0-9&]{2,5}$/.test(parts[0]) ? parts[0] : '';
+  if (mark) { logo.append(el('span', 'wm-mark', mark)); logo.append(el('span', 'sr', ' ')); }
+  logo.append(el('span', 'wm-name', mark ? parts.slice(1).join(' ') : S.title));
+  $('ttlTag').textContent = S.tagline; /* shown on the charity screen as its intro line */ $('btnPlay').textContent = S.play; $('btnBoard').textContent = S.leaderboard; $('ttlFoot').textContent = S.footer;
   const rl = $('ttlRecord'); rl.textContent = '';
   const rec = Board.record();
   if (rec) { rl.append('Record to beat: '); rl.append(el('b', null, fmt(rec.best))); rl.append(' by ' + Board.displayName(rec)); }
@@ -6719,7 +6752,7 @@ function drawPreview(t) {
   pvCtx.setTransform(1, 0, 0, 1, 0, 0); pvCtx.clearRect(0, 0, cw, ch);
   const sc = Math.min(cw / 90, ch / 110); const L = currentRider().look;
   pvCtx.setTransform(sc, 0, 0, sc, cw * 0.52, ch - 10 * sc);
-  pvCtx.fillStyle = 'rgba(255,255,255,0.55)'; pvCtx.beginPath(); pvCtx.ellipse(0, 1, 40, 5, 0, 0, TAU); pvCtx.fill();
+  pvCtx.fillStyle = 'rgba(31,33,64,0.08)'; pvCtx.beginPath(); pvCtx.ellipse(0, 1, 40, 5, 0, 0, TAU); pvCtx.fill();
   pvCtx.rotate(-0.06);
   { // a rider with a sprite: its race pose here (the big preview shows the neutral pose); the drawn rider otherwise
     const id = currentRider().id; Sprites.want(id);
@@ -6738,7 +6771,7 @@ function drawPreview(t) {
 /* charity */
 const charEl = $('charities');
 function renderCharity() {
-  $('charH').textContent = S.chooseCharity; $('nickLabel').textContent = S.nickLabel; $('btnStart').textContent = S.startRide; $('howto').textContent = howTo();
+  $('charH').textContent = S.chooseCharity; $('ttlTag').textContent = S.tagline; $('nickLabel').textContent = S.nickLabel; $('btnStart').textContent = S.startRide; $('howto').textContent = howTo();
   const nick = $('nick'); nick.placeholder = S.nickPlaceholder; if (document.activeElement !== nick) nick.value = App.nick;
   $('nickNote').textContent = Board.mode === 'shared' ? 'Shown when your claude.ai name isn’t available. Remembered on this device.' : 'Remembered on this device. You can change it any time.';
   charEl.textContent = '';
@@ -6784,22 +6817,23 @@ $('btnStart').addEventListener('click', beginFromCharity);
 })();
 
 /* game over */
-const CRASH_TITLES = { rock: 'Rocked!', land: 'Wipeout!', ice: 'The snow bridge gave way!', thinice: 'The snow bridge gave way!', branch: 'Branch!', icicles: 'Icicles!' };
-['crevasse', 'canyon', 'lava', 'stream', 'floe', 'jetty', 'deck', 'quay', 'steps', 'harbour', 'inlet'].forEach((k) => { CRASH_TITLES[k] = 'Into the gorge!'; });
+const CRASH_TITLES = { rock: 'Rocked', land: 'Wipeout', ice: 'The snow bridge gave way', thinice: 'The snow bridge gave way', branch: 'Branch', icicles: 'Icicles' }; // (round 24) without the exclamation marks
+['crevasse', 'canyon', 'lava', 'stream', 'floe', 'jetty', 'deck', 'quay', 'steps', 'harbour', 'inlet'].forEach((k) => { CRASH_TITLES[k] = 'Into the gorge'; });
 function renderOver(r, res, prevRecord) {
   const rider = RIDER_BY_ID[r.rider] || currentRider(); const ch = CHARITY_BY_ID[r.charity];
   const av = $('overAvatar'); av.textContent = ''; av.append(riderThumb(rider, 56)); // the full-body thumb where there is one
-  $('overH').textContent = CRASH_TITLES[r.kind] || 'Wipeout!';
+  $('overH').textContent = CRASH_TITLES[r.kind] || 'Wipeout';
   $('overSub').textContent = rider.name + (ch ? ' · riding for ' + ch.name : '');
   $('overScore').textContent = fmt(r.score);
   const st = $('overStats'); st.textContent = '';
-  [['Distance', fmt(r.metres) + ' m'], ['Hearts', String(r.hearts)], ['Flips', String(r.flips)], ['Reached', r.biome + (r.biomes > 1 ? ' (' + r.biomes + ' places)' : '')]].forEach(([k, v]) => { const s = el('span'); s.append(k + ' '); s.append(el('b', null, v)); st.append(s); });
+  [['Distance', fmt(r.metres) + ' m'], ['Hearts', String(r.hearts)], ['Flips', String(r.flips)]].forEach(([k, v]) => { const s = el('div', 'stat'); s.append(el('dt', null, k)); s.append(el('dd', null, v)); st.append(s); });
+  { const rc = $('overReached'); rc.textContent = ''; rc.append('Reached '); rc.append(el('b', null, r.biome)); if (r.biomes > 1) rc.append(' · ' + r.biomes + ' places'); }
   const bd = $('overBadges'); bd.textContent = ''; const note = $('overNote'); note.textContent = '';
   if (!res) { note.textContent = 'Saving…'; }
   else {
     const prevBest = res.prevBest || 0;
-    if (r.score > 0 && r.score > prevRecord) bd.append(el('span', 'badge rec', 'New overall record!'));
-    else if (r.score > prevBest && prevBest > 0) bd.append(el('span', 'badge', 'New personal best'));
+    if (r.score > 0 && r.score > prevRecord) bd.append(el('span', 'badge rec', 'New overall record'));
+    else if (r.score > prevBest && prevBest > 0) bd.append(el('span', 'badge pb', 'New personal best'));
     else if (prevBest === 0 && r.score > 0) bd.append(el('span', 'badge', 'First run on the board'));
     else bd.append(el('span', 'chip', 'Your best: ' + fmt(prevBest)));
     const key = Board.myKey(r.nick); const best = Math.max(r.score, prevBest);
@@ -6871,8 +6905,8 @@ const muteBtn = $('btnMute');
 function renderMute() {
   muteBtn.setAttribute('aria-pressed', Sound.muted ? 'true' : 'false'); muteBtn.setAttribute('aria-label', Sound.muted ? 'Unmute sound' : 'Mute sound');
   muteBtn.innerHTML = Sound.muted
-    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
-    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.5a8 8 0 0 1 0 11"/></svg>';
 }
 muteBtn.addEventListener('click', (e) => { e.stopPropagation(); Sound.setMuted(!Sound.muted); renderMute(); muteBtn.blur(); });
 renderMute();
@@ -6958,7 +6992,7 @@ function frame() {
   if (running) { acc += dt * (Number(DBG.timeScale) > 0 ? clamp(Number(DBG.timeScale), 0.25, 8) : 1); let n = 0; while (acc >= STEP && n < 200) { if (Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt)) { acc = 0; break; } step(STEP); acc -= STEP; n++; } if (n >= 200) acc = 0; }
   shake = Math.max(0, shake - dt * 30);
   render(running ? acc / STEP : 1, dt, clock);
-  if (App.screen === 'ride') { updateHud(); hudUpgrade(false); }
+  if (App.screen === 'ride') { updateHud(); hudUpgrade(false); hudTone(false); }
   if (App.screen === 'roster') drawPreview(clock);
 }
 
@@ -7069,6 +7103,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
     for (let T = Math.max(seg.x0, 0); T <= end; T += 100) { const xs = rs.map((q) => { const sc = 1; const x = onceXAt(q, seg, T); const w = wOf(q) * sc; return [x - w / 2, x + w / 2]; });
       xs.forEach((a, i) => { const c = (a[0] + a[1]) / 2; if ((a[0] >= 0 && a[1] <= W) || (c > W * 0.3 && c < W * 0.7)) seen[i] = true; }); /* fully in view, or centred (a landmark wider than a phone screen) */ for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) { const o = Math.min(xs[i][1], xs[j][1]) - Math.max(xs[i][0], xs[j][0]); const vis = Math.max(xs[i][0], xs[j][0]) < W && Math.min(xs[i][1], xs[j][1]) > 0; if (vis) worst = Math.max(worst, o); } }
     return { worst: Math.round(worst), seen, layers: rs.map((q) => q.L.src) }; },
+  popupScreen: (text, sx, sy, size) => { popups.push({ text, x: cam.x + (sx - W / 2) / cam.s, y: cam.y + (sy - H / 2) / cam.s, t: 0, col: '#fff', size: size || 1 }); }, // a popup at a screen position (CSS px), for the HUD-overlap check
   riderScreen: () => (R && cam ? { x: W / 2 + (R.x - cam.x) * cam.s, y: H / 2 + (R.y - 30 - cam.y) * cam.s, s: cam.s } : null), // the rider on screen (CSS px), for the challenge crops
   ventPre: () => world.vents.some((v) => { const X = W / 2 + (v.x - cam.x) * cam.s; const ph = (run.t + v.phase) % v.period; return X > W * 0.45 && X < W * 0.75 && ph > v.period - GEYSER.tell * 0.5; }), // a geyser in view near the end of its tell
   ventScreen: () => { const v = world.vents.filter((q) => q.x > R.x - 50).sort((p2, q) => p2.x - q.x)[0]; return v ? { x: W / 2 + (v.x - cam.x) * cam.s, y: H / 2 + (world.ry(v.x) - 60 - cam.y) * cam.s } : null; }, // the next geyser on screen (the tell crop)
@@ -7401,4 +7436,6 @@ function layoutAudit(seed, toX, biome) {
   for (const it of w.items) { const g = w.ry(it.x); if (!w.gapAt(it.x) && it.y > g - 20) add('item in the snow', it.x, it.kind); if (w.obs.some((o) => Math.abs(o.x - it.x) < o.w * 0.5 + 20 && it.y > w.ry(o.x) - o.h - 20)) add('item inside a hazard', it.x, it.kind); const fp = w.paths.find((q) => FURNITURE.has(q.kind) && it.x > q.bx0 - 20 && it.x < q.bx1 + 20 && it.y > q.yAtX(clamp(it.x, q.bx0, q.bx1)) - 10 && it.y < g); if (fp) add('item inside furniture', it.x, fp.kind); }
   return { n: { decor: standing.length, obs: w.obs.length, paths: w.paths.length, hearts: w.hearts.length, items: w.items.length, cons: w.cons.length, structs: w.structs.length, haz2: w.haz2.length }, bad };
 }
+// (round 24) the canvas popups and callouts use Jost: ask for it early so the first popup does not draw in the fallback
+try { if (document.fonts && document.fonts.load) { document.fonts.load("500 20px Jost"); document.fonts.load("400 20px Jost"); } } catch (e) { /* fall back cleanly */ }
 })();
