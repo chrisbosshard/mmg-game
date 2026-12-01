@@ -355,6 +355,10 @@ window.GAME_CONFIG = (function () {
       } }
     },
 
+    // Slow machines: while a ride stays under ~43 frames a second, the game lowers its drawing resolution step by step
+    // (never below the screen's plain resolution). false = always draw at full resolution.
+    adaptiveResolution: true,
+
     // Development / testing only. Leave as is for real play.
     //   autopilot: false | 'safe' (handles hazards) | true (also flips and grabs);
     //   startBiome: '' or a biome id (zurich, alps, caverns, oslo, tundra, birch, vienna, gorge, barcelona, volcanic);

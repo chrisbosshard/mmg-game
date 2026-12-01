@@ -10,7 +10,7 @@ async function openGame(browser, port, { debug = {}, viewport = { width: 1280, h
   if (init) await ctx.addInitScript(init);
   await ctx.route('**/config.js', async (route) => {
     const res = await route.fetch(); const body = await res.text();
-    await route.fulfill({ response: res, body: body + `\nwindow.GAME_CONFIG.debug = ${JSON.stringify(debug)};\n${configPatch}\n` });
+    await route.fulfill({ response: res, body: body + `\nwindow.GAME_CONFIG.debug = ${JSON.stringify(Object.assign({ adapt: false }, debug))};\n${configPatch}\n` });
   });
   for (const [pat, fn] of routes) await ctx.route(pat, fn); // (round 21) tests can serve generated files (a placeholder artwork)
   const page = await ctx.newPage(); const errors = [];

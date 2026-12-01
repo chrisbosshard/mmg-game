@@ -5,9 +5,26 @@
 const UI_SNOW = '#f4f2f7'; const UI_SCARF = '#f08a24'; // (round 24) the UI's snow and scarf, for the canvas popups and callouts
 // (round 24) the canvas text's soft shadow (screen px, like the HUD's): under the thin edge only, never under the fill
 function softShadow(on) { if (on) { ctx.shadowColor = 'rgba(20,18,48,0.5)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 1; } else { ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; } }
+/* (round 25) adaptive resolution: a ride that stays under ~43 frames a second (two 2-second windows in a row) lowers the
+   canvas resolution one step: 3/4, then 1/2 of the display's, never under one canvas pixel per CSS pixel. It only goes
+   down: what a frame costs depends far more on what is on screen than on anything measured before and after a step, so
+   a "did it help" check is not reliable. A steady 30 frames a second (a display or a power-saving mode that caps the
+   rate) is left alone. Off in the tests (debug.adapt: false, set by tests/lib.js); adaptiveResolution: false in
+   config.js switches it off for everyone. */
+const Adapt = { on: DBG.adapt !== false && CFG.adaptiveResolution !== false, k: 1, steps: [0.75, 0.5], i: -1, n: 0, ms: 0, sq: 0, slow: 0, skip: 2, done: false, log: [] };
+function adaptTick(ms) {
+  const A = Adapt; if (!A.on || A.done || ms > 250) return; A.n++; A.ms += ms; A.sq += ms * ms; if (A.ms < 2000) return;
+  const avg = A.ms / A.n; const sd = Math.sqrt(Math.max(0, A.sq / A.n - avg * avg)); A.n = 0; A.ms = 0; A.sq = 0;
+  if (A.skip > 0) { A.skip--; return; } // the first windows of a ride and the two after a step load art: not measured
+  const capped = avg > 31.5 && avg < 35.5 && sd < 3; // a steady 30 Hz: the display's pace, not the game's
+  if (avg > 23 && !capped) A.slow++; else A.slow = 0;
+  if (A.slow < 2) return;
+  const floorK = 1 / Math.min(2, window.devicePixelRatio || 1); if (A.k <= floorK + 1e-6 || A.i + 1 >= A.steps.length) { A.done = true; return; }
+  A.i++; A.k = Math.max(floorK, A.steps[A.i]); A.slow = 0; A.skip = 2; A.log.push([A.k, +avg.toFixed(1)]); resize(); if (A.k <= floorK + 1e-6 || A.i + 1 >= A.steps.length) A.done = true;
+}
 function resize() {
   const rect = stage.getBoundingClientRect();
-  W = Math.max(1, rect.width); H = Math.max(1, rect.height); DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = Math.max(1, rect.width); H = Math.max(1, rect.height); DPR = Math.min(2, window.devicePixelRatio || 1) * Adapt.k;
   stage.width = Math.round(W * DPR); stage.height = Math.round(H * DPR);
   initFlakes();
 }

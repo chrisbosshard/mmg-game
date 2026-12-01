@@ -58,22 +58,23 @@ function updateHud() {
   if (st !== hudLast.stage && hudStage) { hudStage.textContent = st; hudLast.stage = st; }
 }
 /* (round 24) the HUD's tone: snow type on dark scenery, ink type on bright skies (High Alps by day, Tundra). A few times a
-   second the scene behind each HUD group is sampled (drawn down to 12x6 px into a tiny canvas) and the group takes
-   the tone with the better worst-case contrast; it switches only when the other tone is clearly better (no flicker). */
-const HUD_TONE = { cv: null, g: null, t: 0, groups: null };
+   second each HUD group takes the tone with the better contrast against the scene's own colour behind it; it switches
+   only when the other tone is clearly better (no flicker).
+   (round 25) the colour comes from the backdrop's palette (the sky near the top, the hillside under the brake button),
+   not from the canvas: reading the stage back (drawImage into a small canvas + getImageData) made a graphics card copy
+   the whole frame to memory up to 14 times a second, which stuttered in real browsers and never showed in software rendering. */
+const HUD_TONE = { t: 0, groups: null };
 function hudToneReset() { if (HUD_TONE.groups) for (const q of HUD_TONE.groups) { q.ink = false; q.host.classList.remove(q.cls); } HUD_TONE.t = 0; }
 function hudTone(force) {
   const tn = performance.now(); if (!force && tn - HUD_TONE.t < 350) return; HUD_TONE.t = tn;
-  if (!HUD_TONE.cv) { HUD_TONE.cv = document.createElement('canvas'); HUD_TONE.cv.width = 12; HUD_TONE.cv.height = 6; HUD_TONE.g = HUD_TONE.cv.getContext('2d');
-    HUD_TONE.groups = [{ el: () => hud.querySelector('.hud-l'), host: hud, cls: 'ink-l', ink: false }, { el: () => hud.querySelector('.hud-btns'), host: hud, cls: 'ink-r', ink: false }, { el: () => hudRec, host: hud, cls: 'ink-rec', ink: false },
-      { el: () => $('bannerHost').firstElementChild, host: hud, cls: 'ink-b', ink: false }, { el: () => $('tbBrake'), host: hud, cls: 'ink-t', ink: false }]; }
-  const k = stage.width / Math.max(1, stage.clientWidth); const g = HUD_TONE.g; const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  if (!HUD_TONE.groups) HUD_TONE.groups = [{ host: hud, cls: 'ink-l', ink: false, at: 0.25 }, { host: hud, cls: 'ink-r', ink: false, at: 0.25 }, { host: hud, cls: 'ink-rec', ink: false, at: 0.25 },
+    { host: hud, cls: 'ink-b', ink: false, at: 0.6 }, { host: hud, cls: 'ink-t', ink: false, at: -1 }];
+  const P = Backdrop.P; if (!P || !P.skyTop || !P.skyMid) return;
+  const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
   for (const q of HUD_TONE.groups) {
-    const e = q.el(); if (!e || e.offsetParent === null) continue; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
-    let d; try { g.clearRect(0, 0, 12, 6); g.drawImage(stage, Math.max(0, r.left * k), Math.max(0, r.top * k), r.width * k, r.height * k, 0, 0, 12, 6); d = g.getImageData(0, 0, 12, 6).data; } catch (er) { return; }
-    const ls = []; for (let i = 0; i < d.length; i += 4) ls.push(0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2])); ls.sort((a, b) => a - b);
-    const lo = ls[Math.floor(ls.length * 0.1)]; const hi = ls[Math.floor(ls.length * 0.9)];
-    const snow = (0.891 + 0.05) / (hi + 0.05); const ink = (lo + 0.05) / (0.0164 + 0.05); // worst case of each tone over the brightest / darkest tenth
+    const c = q.at < 0 ? (P.body || P.skyMid) : mixRgb(P.skyTop, P.skyMid, q.at); // the brake button sits on the hillside
+    const L = 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+    const snow = (0.891 + 0.05) / (L + 0.05); const ink = (L + 0.05) / (0.0164 + 0.05);
     const want = q.ink ? !(snow > ink * 1.3) : ink > snow * 1.3 && snow < 4.5;
     if (want !== q.ink) { q.ink = want; q.host.classList.toggle(q.cls, want); }
   }
@@ -457,7 +458,7 @@ function renderHelp() {
 let lastFrame = now(); let acc = 0; let clock = 0;
 function frame() {
   requestAnimationFrame(frame);
-  const tNow = now(); let dt = (tNow - lastFrame) / 1000; lastFrame = tNow; if (dt > 0.25) dt = 0.25; if (dt < 0) dt = 0;
+  const tNow = now(); let dt = (tNow - lastFrame) / 1000; lastFrame = tNow; const rawMs = dt * 1000; if (dt > 0.25) dt = 0.25; if (dt < 0) dt = 0;
   const still = App.screen === 'ride' && App.frozen; if (still) dt = 0; // review freeze: nothing moves, not even the snowfall
   clock += dt;
   const frozen = Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt); // test-only: stop the simulation for matched screenshots
@@ -465,7 +466,7 @@ function frame() {
   if (running) { acc += dt * (Number(DBG.timeScale) > 0 ? clamp(Number(DBG.timeScale), 0.25, 8) : 1); let n = 0; while (acc >= STEP && n < 200) { if (Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt)) { acc = 0; break; } step(STEP); acc -= STEP; n++; } if (n >= 200) acc = 0; }
   shake = Math.max(0, shake - dt * 30);
   render(running ? acc / STEP : 1, dt, clock);
-  if (App.screen === 'ride') { updateHud(); hudUpgrade(false); hudTone(false); }
+  if (App.screen === 'ride') { updateHud(); hudUpgrade(false); hudTone(false); if (running && !demo && !document.hidden) adaptTick(rawMs); }
   if (App.screen === 'roster') drawPreview(clock);
 }
 
@@ -576,6 +577,8 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
     for (let T = Math.max(seg.x0, 0); T <= end; T += 100) { const xs = rs.map((q) => { const sc = 1; const x = onceXAt(q, seg, T); const w = wOf(q) * sc; return [x - w / 2, x + w / 2]; });
       xs.forEach((a, i) => { const c = (a[0] + a[1]) / 2; if ((a[0] >= 0 && a[1] <= W) || (c > W * 0.3 && c < W * 0.7)) seen[i] = true; }); /* fully in view, or centred (a landmark wider than a phone screen) */ for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) { const o = Math.min(xs[i][1], xs[j][1]) - Math.max(xs[i][0], xs[j][0]); const vis = Math.max(xs[i][0], xs[j][0]) < W && Math.min(xs[i][1], xs[j][1]) > 0; if (vis) worst = Math.max(worst, o); } }
     return { worst: Math.round(worst), seen, layers: rs.map((q) => q.L.src) }; },
+  adaptForce: (k) => { Adapt.on = false; Adapt.k = k; resize(); }, // test-only: a fixed resolution step
+  adapt: () => ({ on: Adapt.on, k: Adapt.k, done: Adapt.done, log: Adapt.log, dpr: DPR, w: stage.width, h: stage.height }), // the adaptive resolution's state
   popupScreen: (text, sx, sy, size) => { popups.push({ text, x: cam.x + (sx - W / 2) / cam.s, y: cam.y + (sy - H / 2) / cam.s, t: 0, col: '#fff', size: size || 1 }); }, // a popup at a screen position (CSS px), for the HUD-overlap check
   riderScreen: () => (R && cam ? { x: W / 2 + (R.x - cam.x) * cam.s, y: H / 2 + (R.y - 30 - cam.y) * cam.s, s: cam.s } : null), // the rider on screen (CSS px), for the challenge crops
   ventPre: () => world.vents.some((v) => { const X = W / 2 + (v.x - cam.x) * cam.s; const ph = (run.t + v.phase) % v.period; return X > W * 0.45 && X < W * 0.75 && ph > v.period - GEYSER.tell * 0.5; }), // a geyser in view near the end of its tell
