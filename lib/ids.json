@@ -1,0 +1,33 @@
+{
+  "riders": [
+    "ali-mahmoodian",
+    "thomas-baumgartner",
+    "pascal-baenninger",
+    "richard-bleuler",
+    "christian-bosshard",
+    "christoph-buck",
+    "loris-hutterli",
+    "gerhard-behr",
+    "silvan-kuehne",
+    "rachel-lim",
+    "igor-dakic",
+    "felix-nauerz",
+    "fabio-rozzi",
+    "moyra-werder",
+    "andri-lang",
+    "jana-campo",
+    "kelly-carlson",
+    "benjamin-halfar",
+    "sophia-strebel",
+    "jeremias-senn",
+    "rima-aduse",
+    "richard-affolter",
+    "janis-locher",
+    "markus-maag"
+  ],
+  "charities": [
+    "charity-a",
+    "charity-b",
+    "charity-c"
+  ]
+}

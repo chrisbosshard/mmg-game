@@ -1,0 +1,12 @@
+{
+  "name": "mmg-charity-ride",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "MMG Charity Ride: a one-touch Christmas charity snowboarding game.",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "dev": "node scripts/build.js && node server/server.js"
+  },
+  "engines": { "node": ">=18" }
+}

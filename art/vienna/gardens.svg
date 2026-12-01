@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 460 1672 140">
+  <rect fill="#D3A29B" x="0" y="470" width="1672" height="130"/>
+  <rect fill="#E2B7B0" x="0" y="470" width="1672" height="4"/>
+  <path fill="#D3A29B" d="M124 473 H730 Q750 473 752 482 L740 493 H124 Z"/>
+  <path fill="#D3A29B" d="M916 473 H1559 V493 H930 L914 484 Q909 479 916 473 Z"/>
+  <path fill="#E2B7B0" d="M751 474 H915 Q906 478 913 488 L938 514 H729 L751 488 Q757 478 751 474 Z"/>
+  <path fill="#DBADA6" d="M771 475 H895 L921 514 H746 Z"/>
+  <rect fill="#E2B7B0" x="770.0" y="477.0" width="124.0" height="1.15"/>
+  <rect fill="#E2B7B0" x="767.2" y="481.5" width="129.5999999999999" height="1.15"/>
+  <rect fill="#E2B7B0" x="764.4" y="486.0" width="135.20000000000005" height="1.15"/>
+  <rect fill="#E2B7B0" x="761.6" y="490.5" width="140.79999999999995" height="1.15"/>
+  <rect fill="#E2B7B0" x="758.8" y="495.0" width="146.4000000000001" height="1.15"/>
+  <rect fill="#E2B7B0" x="756.0" y="499.5" width="152.0" height="1.15"/>
+  <rect fill="#E2B7B0" x="753.2" y="504.0" width="157.5999999999999" height="1.15"/>
+  <rect fill="#E2B7B0" x="750.4" y="508.5" width="163.20000000000005" height="1.15"/>
+  <rect fill="#EFC8BF" x="0" y="514" width="1672" height="7"/>
+  <path fill="#E2B7B0" d="M731 514 H937 L968 533 H697 Z"/>
+  <rect fill="#CC9B97" x="0" y="521" width="1672" height="79"/>
+  <path fill="#E2B7B0" d="M723 521 H944 L968 536 H698 Z"/>
+  <path fill="#EFC8BF" d="M98 523 H716 L705 526 H110 Z"/>
+  <path fill="#EFC8BF" d="M952 523 H1511 L1518 526 H958 Z"/>
+  <path fill="#C59390" d="M1246 519 H1515 Q1529 519 1533 521 V545 H1238 V527 Q1238 521 1246 519 Z"/>
+  <path fill="#E2B7B0" d="M1246 519 H1515 Q1529 519 1533 521 V523 H1239 Q1240 520 1246 519 Z"/>
+  <rect fill="#E2B7B0" x="0" y="539" width="1672" height="9"/>
+  <path fill="#E2B7B0" d="M714 537 H951 L982 568 H684 Z"/>
+  <path fill="#EFC8BF" d="M715 537 H948 L955 541 H709 Z"/>
+  <path fill="#C59390" d="M0 548 H707 Q724 548 725 556 V600 H0 Z"/>
+  <path fill="#C59390" d="M947 548 H1672 V600 H930 V556 Q932 548 947 548 Z"/>
+  <path fill="#E2B7B0" d="M0 548 H707 Q724 548 725 556 Q719 552 706 552 H0 Z"/>
+  <path fill="#E2B7B0" d="M947 548 H1672 V552 H945 Q935 553 930 556 Q932 548 947 548 Z"/>
+  <path fill="#DBADA6" d="M725 567 H930 V600 H725 Z"/>
+  <path fill="#BE8B88" d="M725 573 H930 V577 H725 Z"/>
+</svg>

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 500 1672 100">
+  <path fill="#735465" d="M0 560 H150 C208 560 275 551 337 541 L421 527 L499 524 L607 526 L705 531 L773 550 C815 555 839 555 884 548 L944 535 L1021 526 L1096 520 H1258 L1338 525 L1406 539 C1460 554 1483 560 1522 560 H1672 V600 H0 Z"/>
+  <path fill="#684D60" d="M0 584 H150 C272 584 310 565 426 561 L538 557 L652 562 L770 570 C838 575 894 573 950 567 L1068 561 L1169 557 L1261 559 L1364 569 L1457 581 Q1502 584 1522 584 H1672 V600 H0 Z"/>
+  <circle fill="#E5B773" cx="943" cy="554" r="0.8"/>
+  <circle fill="#E5B773" cx="953" cy="550" r="1"/>
+  <circle fill="#E5B773" cx="966" cy="554" r="0.7"/>
+  <circle fill="#E5B773" cx="979" cy="548" r="0.9"/>
+  <circle fill="#E5B773" cx="988" cy="551" r="1.2"/>
+  <circle fill="#E5B773" cx="1002" cy="552" r="0.7"/>
+  <circle fill="#E5B773" cx="1014" cy="545" r="1.1"/>
+  <circle fill="#E5B773" cx="1020" cy="547" r="0.8"/>
+  <circle fill="#E5B773" cx="1031" cy="553" r="0.8"/>
+  <circle fill="#E5B773" cx="1044" cy="548" r="1.3"/>
+  <circle fill="#E5B773" cx="1055" cy="545" r="0.7"/>
+  <circle fill="#E5B773" cx="1064" cy="549" r="0.8"/>
+  <circle fill="#E5B773" cx="1076" cy="547" r="1.05"/>
+  <circle fill="#E5B773" cx="1090" cy="545" r="0.92"/>
+  <circle fill="#E5B773" cx="1096" cy="551" r="0.73"/>
+  <circle fill="#E5B773" cx="1105" cy="547" r="1.3"/>
+  <circle fill="#E5B773" cx="1120" cy="551" r="0.7"/>
+  <circle fill="#E5B773" cx="1129" cy="542" r="1.1"/>
+  <circle fill="#E5B773" cx="1136" cy="546" r="1.2"/>
+  <circle fill="#E5B773" cx="1147" cy="548" r="0.9"/>
+  <circle fill="#E5B773" cx="1156" cy="545" r="0.9"/>
+  <circle fill="#E5B773" cx="1166" cy="541" r="1.2"/>
+  <circle fill="#E5B773" cx="1177" cy="546" r="0.7"/>
+  <circle fill="#E5B773" cx="1188" cy="541" r="1.12"/>
+  <circle fill="#E5B773" cx="1205" cy="544" r="1.1"/>
+  <circle fill="#E5B773" cx="1213" cy="540" r="1.45"/>
+  <circle fill="#E5B773" cx="1224" cy="545" r="0.75"/>
+  <circle fill="#E5B773" cx="1234" cy="543" r="0.85"/>
+  <circle fill="#E5B773" cx="1250" cy="544" r="1.1"/>
+  <circle fill="#E5B773" cx="1257" cy="550" r="0.7"/>
+  <circle fill="#E5B773" cx="1272" cy="546" r="1.35"/>
+  <circle fill="#E5B773" cx="1280" cy="551" r="0.75"/>
+  <circle fill="#E5B773" cx="1291" cy="544" r="0.65"/>
+  <circle fill="#E5B773" cx="1304" cy="549" r="1.25"/>
+  <circle fill="#E5B773" cx="1317" cy="552" r="0.77"/>
+  <circle fill="#E5B773" cx="1327" cy="551" r="1.3"/>
+  <circle fill="#E5B773" cx="1342" cy="555" r="0.9"/>
+  <circle fill="#E5B773" cx="1353" cy="552" r="0.77"/>
+  <circle fill="#E5B773" cx="1371" cy="558" r="1"/>
+  <circle fill="#E5B773" cx="1387" cy="558" r="0.8"/>
+</svg>

@@ -1,0 +1,314 @@
+[
+ {
+  "id": "ali-mahmoodian",
+  "name": "Dr. Ali Mahmoodian",
+  "role": "Managing Partner",
+  "photo": "photos/ali-mahmoodian.png",
+  "appearance": {
+   "skin": "light-tan",
+   "hair": "dark brown",
+   "hairStyle": "short",
+   "glasses": "round dark frames",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "thomas-baumgartner",
+  "name": "Thomas Baumgartner",
+  "role": "Managing Partner",
+  "photo": "photos/thomas-baumgartner.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "grey",
+   "hairStyle": "short",
+   "glasses": "rectangular dark frames",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "pascal-baenninger",
+  "name": "Pascal Bänninger",
+  "role": "Managing Partner",
+  "photo": "photos/pascal-baenninger.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "none",
+   "hairStyle": "bald",
+   "glasses": "none",
+   "beard": "full dark brown beard"
+  }
+ },
+ {
+  "id": "richard-bleuler",
+  "name": "Richard Bleuler",
+  "role": "Managing Partner",
+  "photo": "photos/richard-bleuler.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "black",
+   "hairStyle": "short swept back",
+   "glasses": "none",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "christian-bosshard",
+  "name": "Christian Bosshard",
+  "role": "Managing Partner",
+  "photo": "photos/christian-bosshard.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "brown",
+   "hairStyle": "medium length, slicked back",
+   "glasses": "none",
+   "beard": "full brown beard"
+  }
+ },
+ {
+  "id": "christoph-buck",
+  "name": "Christoph Buck",
+  "role": "Director",
+  "photo": "photos/christoph-buck.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "light brown",
+   "hairStyle": "short",
+   "glasses": "none",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "loris-hutterli",
+  "name": "Loris Hutterli",
+  "role": "Director",
+  "photo": "photos/loris-hutterli.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "brown",
+   "hairStyle": "short",
+   "glasses": "none",
+   "beard": "short reddish-brown beard"
+  }
+ },
+ {
+  "id": "gerhard-behr",
+  "name": "Gerhard Behr",
+  "role": "Director",
+  "photo": "photos/gerhard-behr.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "grey",
+   "hairStyle": "short",
+   "glasses": "none",
+   "beard": "full white beard"
+  }
+ },
+ {
+  "id": "silvan-kuehne",
+  "name": "Silvan Kühne",
+  "role": "Senior Manager",
+  "photo": "photos/silvan-kuehne.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "black",
+   "hairStyle": "short",
+   "glasses": "none",
+   "beard": "dark stubble"
+  }
+ },
+ {
+  "id": "rachel-lim",
+  "name": "Rachel Lim",
+  "role": "Senior Manager",
+  "photo": "photos/rachel-lim.png",
+  "appearance": {
+   "skin": "tan",
+   "hair": "black",
+   "hairStyle": "long wavy",
+   "glasses": "none",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "igor-dakic",
+  "name": "Dr. Igor Dakic",
+  "role": "Manager",
+  "photo": "photos/igor-dakic.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "brown",
+   "hairStyle": "short quiff",
+   "glasses": "none",
+   "beard": "light stubble"
+  }
+ },
+ {
+  "id": "felix-nauerz",
+  "name": "Felix Nauerz",
+  "role": "Manager",
+  "photo": "photos/felix-nauerz.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "black",
+   "hairStyle": "short",
+   "glasses": "round dark frames",
+   "beard": "dark stubble"
+  }
+ },
+ {
+  "id": "fabio-rozzi",
+  "name": "Fabio Rozzi",
+  "role": "Manager",
+  "photo": "photos/fabio-rozzi.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "brown",
+   "hairStyle": "buzz cut",
+   "glasses": "thin round frames",
+   "beard": "short brown beard"
+  }
+ },
+ {
+  "id": "moyra-werder",
+  "name": "Moyra Werder",
+  "role": "Senior Associate",
+  "photo": "photos/moyra-werder.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "brown with lighter ends",
+   "hairStyle": "long",
+   "glasses": "none",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "andri-lang",
+  "name": "Andri Lang",
+  "role": "Senior Associate",
+  "photo": "photos/andri-lang.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "brown",
+   "hairStyle": "short quiff",
+   "glasses": "none",
+   "beard": "short light-brown beard"
+  }
+ },
+ {
+  "id": "jana-campo",
+  "name": "Jana Campo",
+  "role": "Senior Associate",
+  "photo": "photos/jana-campo.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "dark blonde",
+   "hairStyle": "shoulder-length wavy",
+   "glasses": "none",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "kelly-carlson",
+  "name": "Kelly Carlson",
+  "role": "Senior Associate",
+  "photo": "photos/kelly-carlson.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "blonde",
+   "hairStyle": "long, tied back",
+   "glasses": "none",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "benjamin-halfar",
+  "name": "Benjamin Halfar",
+  "role": "Associate",
+  "photo": "photos/benjamin-halfar.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "black",
+   "hairStyle": "short",
+   "glasses": "none",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "sophia-strebel",
+  "name": "Sophia Strebel",
+  "role": "Office Manager",
+  "photo": "photos/sophia-strebel.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "brown",
+   "hairStyle": "long wavy",
+   "glasses": "none",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "jeremias-senn",
+  "name": "Jeremias Senn",
+  "role": "Associate",
+  "photo": "photos/jeremias-senn.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "black",
+   "hairStyle": "medium, side swept",
+   "glasses": "none",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "rima-aduse",
+  "name": "Rima Aduse",
+  "role": "Associate",
+  "photo": "photos/rima-aduse.png",
+  "appearance": {
+   "skin": "brown",
+   "hair": "black",
+   "hairStyle": "curly, tied up in a bun",
+   "glasses": "none",
+   "beard": "none"
+  }
+ },
+ {
+  "id": "richard-affolter",
+  "name": "Richard Affolter",
+  "role": "Associate",
+  "photo": "photos/richard-affolter.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "none",
+   "hairStyle": "bald",
+   "glasses": "thin rectangular frames",
+   "beard": "auburn handlebar moustache"
+  }
+ },
+ {
+  "id": "janis-locher",
+  "name": "Janis Locher",
+  "role": "Associate",
+  "photo": "photos/janis-locher.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "dark brown",
+   "hairStyle": "medium wavy",
+   "glasses": "none",
+   "beard": "light stubble"
+  }
+ },
+ {
+  "id": "markus-maag",
+  "name": "Markus Maag",
+  "role": "Business Development Manager",
+  "photo": "photos/markus-maag.png",
+  "appearance": {
+   "skin": "light",
+   "hair": "grey",
+   "hairStyle": "short",
+   "glasses": "rimless",
+   "beard": "none"
+  }
+ }
+]

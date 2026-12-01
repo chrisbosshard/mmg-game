@@ -1,0 +1,372 @@
+# MMG Charity Ride
+
+A one-touch endless downhill snowboarding game for the MMG Christmas charity activity.
+Players pick a colleague as their rider, pick the charity they ride for, and try to beat the shared record.
+Plain HTML Canvas 2D, no libraries, no build dependencies.
+
+## The ride
+
+One control scheme (round 22: the main button works as in Version 23 again: hold to race, let go to jump; the round-21
+brake stays).
+
+Keyboard:
+
+- **Space** (or **W** / **ArrowUp** / **ArrowRight** / **D**) = the main button: held on the snow = race (the racing tuck:
+  board flat, body low, the race pose, a little more push and up to about +12 % over the speed cap), released = jump. A
+  quick tap is a quick jump. The longer you race, the faster you go and the higher you jump (the jump grows with the speed,
+  `jumpScale`). A release just after rolling off a lip still jumps (coyote time); a press-and-release within 0.25 s in the
+  air is remembered for a moment and jumps right on landing (buffer);
+- **ArrowLeft** (or **A**) held on the snow = brake: the rider carves across the slope (leaned back, snow spraying off the
+  board's edge, a scraping sound) and slows to 60 % of the cruise speed (taken as at least 95 % of the soft cap) in about
+  1 s, and stays there while held; let go and the speed comes back in about 1 s. Pressed while the main button is held, the
+  brake ends the race and **cancels the jump**: releasing the main button afterwards does nothing (until it is pressed
+  again). No braking in the air, on rails, cables, decks or structures' lines, or in the loop; the brake wins over race;
+- in the air **ArrowLeft / ArrowRight** = backflip / front flip (scored alike), but only from a press made in the air: an
+  arrow already held at take-off does not start a rotation; **ArrowDown** (or **S**) in the air = grab;
+- **Tab** freezes the game for review (`reviewFreeze` in `config.js`), **Esc** or **P** pauses.
+
+Touch: the whole screen is the main button (hold = race, let go = jump); one thumb button sits bottom left, **Brake**,
+half-transparent and inside the safe-area insets (the hint bar moves up above it); in the air it backflips, a quick tap
+on the screen grabs and a touch held in the air spins backwards (Version 23's one-handed flip). Mouse: the left button is
+the main button, as touch.
+
+Race and brake are extras, never needed to survive: a plain jump clears every obstacle and every fall-in gap at any
+speed between full brake and full race, from anywhere in a window of at least 0.30 s (hitboxes are 80 % of the drawn
+hazard; obstacle heights are capped; checked at the speed floor, the cap and the brake floor in `tests/mechanics.js`).
+Every hole and launch lip has a marked speed strip over its last ~0.45 s that brings a braking rider back up to the speed
+the hole was built for (faster riders are not touched; the holes keep their size), and a braked rider takes a rail or a
+deck at no less than that speed. Braking costs: distance points follow distance, and the big-air and challenge chains
+need their speed (a bot that brakes before every hazard scores about 10 % less than the safe bot; one that brakes all the
+time about half).
+
+Ramps (kickers, lips, crests, steps, rail kinks) never launch a rider who presses nothing: rolling over them is a
+drop at most. They amplify a jump the player makes in the marked take-off zone. Heart arcs above them follow such a
+jump; riding through with no input reaches at most the first (lead-in) heart. A full arc pays a bonus.
+
+There is no ducking: speed comes from the slope, racing, speed strips and chutes, and clean landings; braking takes it away.
+
+The ride passes through ten biomes drawn from the client's concept art, about 20–25 s each: a fixed opening sequence
+(`biomeOrder` in `config.js`, default Zurich Lakeside only; the "Start in" picker, `chooseStartBiome`, lets the player open in any scene), then a shuffle bag of the others; after that,
+all ten before any repeat, never the same twice in a row. Difficulty rises with distance,
+not with the biome. Trick points get +0.25× per biome completed (up to ×4).
+
+| Biome | Signature |
+| --- | --- |
+| Zurich Lakeside | benches and promenade rails to grind, bollards and rocks; **bench hop**, **rooftops** |
+| High Alps | crevasses, cliff drops with big air; **chairlift**, **slalom gates** |
+| Crystal Caverns | crystals and ice crevasses under the cave roof, the one giant ice loop (boost strip, apex tap ring); **crystal spring**, **ice arches** |
+| Oslo Harbour | ice floes, jetties, the opera roof launch over the harbour; **boat hop**, **ski jump** |
+| Aurora Tundra | thin ice that breaks under a slow rider, aurora ribbons to ride; **aurora gates**, **icebound ship** |
+| Silver Birch Forest | stumps, streams, log bridges, a log deck; **log ramps**, **treetop walk** |
+| Vienna Gardens | balustrade grinds, fountains, topiary, statues; **double flight**, **garden gates**, **glass house** |
+| Red Rock Gorge | wide canyon gaps, a natural arch to ride; **rope bridge**, **sandstone spring**, **mine trestle** |
+| Barcelona | wavy mosaic bench walls as rollers and grinds, planters; **mosaic snake**, **aqueduct** |
+| Volcanic Coast | **geysers** erupting on a rhythm (they throw you sky-high), glowing cracks, a rock bridge; **basalt columns**, **steam pipeline** |
+
+**Scene challenges (rounds 16–18).** Every scene has two or three challenges of its own, one of them a structure that takes the rider off the slope (round 18). Each is
+optional (missing it costs only its bonus or the chain, never the run), needs nothing more than plain taps to survive, and
+has its landing zones simulated like every other feature (the tapper bot meets no unreactable hazard). Each has a **hard
+form** that comes in as the run gets longer (from ~40 % difficulty, more often later; `debug.hard` forces it on or off): it
+is named "Pro …" in its callout and pays double. A visit's first set-piece slot is one of its scene's challenges (either,
+a structure twice as likely as another, but never the one the scene showed on its last visit in this run), and if none has
+come up by the visit's second pattern slot (round 18: in every scene), that slot becomes one, in place of a due big air too
+while the last big air is under ~8 s old. Zurich's opening has one of its two challenges sixth. The first time a
+browser meets one, a one-line hint explains it.
+
+| Scene | Challenge | Rule and reward | Hard form |
+| --- | --- | --- | --- |
+| Zurich | Bench hop | 3–4 benches on a level terrace a hop apart: grind, jump at the end, land on the next. 15 × chain per bench, +40 for the row. | 5 shorter benches |
+| High Alps | Slalom gates | A long gentle tuck lane with 4 gates (the piste-marker props); a gate passed fast enough (only a held tuck gets there) lights up, 15 × run of lit gates, all lit +50; the lane ends in a kicker. | 6 gates, higher speeds |
+| Crystal Caverns | Crystal spring | A glowing crystal pad on the snow: a jump started on it is 1.5× stronger, the only way up to a high ice ledge on crystal pillars ("High line" +40); the low line rides underneath. | higher ledge and a second shelf a hop further on |
+| Oslo | Boat hop | Sailboats frozen into the harbour ice, each deck (the hull rim) a short level landing: quick hops deck to deck, chain bonus. | 5 boats, shorter decks |
+| Aurora Tundra | Aurora gates | As the slalom gates, the gate posts are the tundra's cairns, the rings light like the aurora. | 6 gates, higher speeds |
+| Silver Birch | Log ramps | Logs lean on stumps (the delivered stump drawing holds up each top end): ride up a log, jump off its raised end onto the next. | 5 shorter, steeper logs |
+| Vienna | Double flight | Two flights of garden steps with an iron handrail each and a landing between: grind, hop the landing, grind. | the second handrail is broken half way: one more hop |
+| Vienna | Garden gates | Speed gates, the posts are the tall topiary. | 6 gates, higher speeds |
+| Red Rock Gorge | Rope bridge | A plank bridge that sags under the rider; a jump off its rising far end is a ×1.3 spring launch ("Rope spring" +30). | two bridges back to back |
+| Red Rock Gorge | Sandstone spring | A marked sandstone slab is a spring pad up to a high rock ledge on sandstone pillars. | as the crystal spring |
+| Barcelona | Mosaic snake | Mosaic bench units (the delivered `wall`) alternately low and high on a terrace: hop up, hop down, chain bonus. | 6 shorter units |
+| Volcanic Coast | Geysers | Each geyser bubbles and glows for 0.8 s, then erupts for ~1 s; riding over (or into the plume of) an erupting one throws the rider ~4 rider heights up; chains pay 25 × chain. | 5 geysers, 0.62 s eruptions |
+| Volcanic Coast | Basalt columns | Basalt columns of different heights on a level lava plateau: hop from column top to column top. | 6 narrower columns |
+
+**Structures that leave the slope (round 18).** One per scene, each a challenge (`src/56-structures.js`). The line starts
+low (a tap hops onto it, like a rail) on a crest or at a station; then the slope drops away under it (a cliff or a retaining
+wall) and the rider runs three or more rider heights over the ground for 1.5 s or more (`stats.offSlopeBy`), on a structure
+whose supports stand on the terrain. It ends at a station, on the snow or at a marked take-off (an orange post) over a
+landing hill. Ridden to its end it pays +60 ("Pro …" +120); the Pro form cuts the line into pieces that each end on a
+support, every hop pays as a chain (15 × chain, ×2). A rider who misses the entry rides the slope underneath: one big
+step-down and nothing else until he has landed again. While the rider is at a structure the camera frames it from its top to
+the ground under it.
+
+| Scene | Structure | Ride | Pro form |
+| --- | --- | --- | --- |
+| High Alps | Chairlift | A top station (hut, bullwheel) on a cliff-top platform, two towers (footing, tapered mast, crossarm, sheave train) down the valley, a lower station with an unloading platform. The haul cable runs bullwheel to bullwheel over every tower head and sags between them; chairs hang under it, evenly spaced. Jump onto the cable at the top station, grind it down the valley, drop off onto the unloading platform. | a sheave guard over every tower head: hop over each |
+| Zurich | Rooftops | A row of old-town houses stepping down a steep lane: ride the snowy ridges (a small step down at each party wall), off the last gable. | two alleys between houses to hop |
+| Crystal Caverns | Ice arches | A natural ice arcade on crystal pillars, from the crest across the drop and down to the cave floor. | an arch fallen in: hop between two pillars |
+| Oslo | Ski jump | The in-run on a steel trestle from the start hut on the crest, the take-off table, the landing hill with a K-line (blue): land past it. | the red K-line, farther: only a jump at the table edge reaches it |
+| Aurora Tundra | Icebound ship | An old ship frozen fast at the edge of the ice shelf, its bow out over the lower ice on pressure ridges: ride the deck, fly off the bow. | a second wreck on a pressure ridge, a hop from the first one's bow |
+| Silver Birch | Treetop walk | Plank platforms round tall bare birch trunks, rope spans between them, a long stair-span down to the snow. | two spans missing: hop platform to platform |
+| Vienna | Glass house | A palm house below the upper terrace: an iron footbridge from the terrace onto its long glass roof, over the dome, off its far end. | two glass houses with a garden between them |
+| Red Rock Gorge | Mine trestle | A cart track on timber bents from the mine mouth on the crest across a side canyon, off the buffer stop. | two bents burnt out: hop the gaps |
+| Barcelona | Aqueduct | Stone arches on tall piers carried across the hillside, a mosaic band along the channel, off the end pier. | two arches fallen in |
+| Volcanic Coast | Steam pipeline | A clad steam pipe on steel stilts out of the geothermal plant on the crest, over expansion loops, down the lava slope, off the end cap. | cut at two valve houses: hop pipe to pipe |
+
+A census of generated worlds (round 18, `__mmgDebug.genWorld(...).chal`) counts a scene's challenges per visit: as the first
+scene 1.0–1.4, on later visits 1.0 (Zurich, Barcelona) to 1.16 (Volcanic Coast); about two thirds of them in their hard
+form. A structure is picked twice as often as another challenge (the others also come up inside lines), and no scene opened
+two consecutive visits with the same challenge (0 of 174 in 12 very long worlds).
+
+**Landing spacing (round 18).** A player may jump off the end of any rideable or at any launch lip. Every rail end, span,
+terrace edge, structure end and the chairlift's lower platform now reserves the landing zone of a full jump at the fast
+design speed (before, plain rails only reserved room for rolling off the end: a jump there could land on the next hazard,
+found by a scan after a round-17 tapper run crashed on an ice block; that crash itself did not recur in 16 five-minute
+runs). `tests/audit.js` scans roll-offs and full jumps from every lip and end in
+200 worlds: none leaves less than 0.30 s before the next hazard's input point (the shortest is ~0.5 s).
+
+**Big-air spacing (round 18).** Only features that are a big air in themselves reset the big-air timer (big kickers,
+cliffs, step-downs, gorge launches, the ski jump): the geysers, the spring ledges and the other structures no longer do, so the
+next big air comes due right after them; a geyser field opens with a big kicker when the last big air is over ~2.5 s old; a
+challenge replaces a due big air only while the last one is under ~6.5 s old (was 8); and Zurich's scripted opening gives
+way to a due big air after its own big kicker. `tests/density.js` names the patterns around the three longest big-air gaps.
+
+**Power-ups (round 17).** Only Magnet and Shield remain (see Upgrades below).
+
+**Sound (round 17).** The board's sound has continuous channels (round 21 adds a third, the brake's scrape): snow (while the board touches snow, the loop and the
+snowy spans and the snowy tops of the round-18 structures) and grind (only on rails, benches, decks, the rope bridge, the lift
+cable, the mine track and the steam pipe). Both follow their target with a 20 ms
+time constant, so the snow sound is gone ~60 ms after take-off without a click and back as fast on landing; the air, a
+crash, a pause and the Tab freeze are silent. `__mmgDebug.sound()` reports the commanded levels (tested in `tests/mechanics.js`).
+
+**Layout rules (round 17).** Nothing is drawn in a hole but the hole itself (the stream stones and the drifting floe are
+gone); decoration never stands in or over a hole, on a lip, behind a rideable, on a terrace, steps or a challenge piece;
+hazards never stand at a hole, on a lip or under a rideable; rideables never cut the snow, each other or a hole they do not
+bridge; hearts and items never sit in the snow, a hazard or furniture; landmarks never overlap; foreground silhouettes fade
+out of the way of the rider and the next hazard. `tests/audit.js` checks all of it on 40 worlds per scene.
+
+**Look.** The camera keeps the rider at about 7 % of the view height in landscape (4.5–5 % on phones,
+scale follows the window height) and low in the frame, so the backdrop reads like the client's reference picture;
+it pulls back slowly with speed and, for a big feature (big air, launches, structures, the loop), eases out on the approach, never at take-off.
+Round 19: an ordinary jump never zooms; zoom-out is limited to ~10 % per second and zoom-in to ~6 % per second, both eased; the zoom is held
+until 0.8 s after a landing and never let in while airborne. Round 20 rebuilt the panning around the rider: on the snow the rider's middle sits at
+62 % of the view height over the snow's height averaged over ±0.6 s of travel (known terrain, so the frame bends early and gently through a crest
+or a chute's end); in the air after a take-off from the snow the frame keeps following that averaged snow (a hop happens inside a still frame),
+otherwise a Hermite curve from the take-off to the predicted landing (rails and decks included) with no step in velocity at either end; before
+a structure's or rail's end with a drop beyond it the frame eases down early. The rider's middle is kept inside 36–60 % softly and 30–68 % hard.
+Both axes follow through critically damped springs with no rate switches; vertically the camera's speed relative to its reference is at most
+0.45 view heights per second and its acceleration 1.2 per second squared (`tests/camera.js` checks it at 1280×720, 1612×822 and 390×844).
+The snow is one clean band with a soft highlight. Every biome has its foreground layer again (silhouettes passing in
+front, one shared slot grid so pieces never overlap; Zurich's SVG tree, rocks and posts are rasterised at the size
+they are drawn and their traced outlines smoothed). Every fall-in gap is a gorge with
+snow-capped rock walls (ice in the Alps and caverns, red rock in the gorge, basalt with a faint glow on the volcanic
+coast); the tundra's thin ice is a snow bridge over a gorge that gives way under a slow rider.
+
+**Flow (round 7).** The level is a chain of flowing lines (at least six per biome, never the same twice in a row):
+optional features (kicker chains where each landing is the next take-off, long rails that run down, go flat and kink
+up into a launch, rail-to-rail transfers, rails that end at a gorge lip, speed strips, crests, step-downs, heart
+streams) between forced ones (hazards, two or three gorges in a row), boost strips and steep chutes as breathers, set
+pieces in between, and a big-air feature every ~8–9 s (launch ramp, cliff launch, long step-down into a rail, gorge
+jump from a raised lip, ramp-to-ramp transfer, rail into a launch ramp) with ~1.5–3 s of air onto a long clean landing
+slope. Late runs add late-only gauntlets. Big air scores air time and height ("Big air 2.3 s ↑6×"). Jumps are
+snappier (stronger gravity, same height) and speed is ~25–30 % above version 7 on screen; the soft cap keeps creeping
+up with distance, and the board holds the snow over gentle bumps (lips, kickers and edges still launch).
+The round-7 overhead hazards (branches, icicle blocks) are gone; round 19 brings overhead pieces back, each held by a post, a pole, a trunk or the cave roof (see below).
+
+**Readability rules.** Hazards (every biome, all standing on the ground) are dark silhouettes ~0.9–1.0× rider height (they grow a little late in a run) with
+a snow cap and a warm-red rim that pulses once they are within reaction distance; anything rideable (benches, rails,
+balustrades, logs, arches, ribbons) carries a scarf-orange edge strip; decor stands behind the slope's snow edge
+(base hidden, smaller, hazed; lamp posts at full height just behind the edge) and never on the riding line; only hearts and pick-ups glow gold. Upright man-made
+objects stand only on level ground: terraces held by a retaining wall (Zurich stone, Vienna balustrade, Oslo quay,
+Barcelona mosaic, a log deck in the forest) or short level plazas; natural hazards lie with the slope, their base
+under the snow lip. The first time a browser meets a hazard kind, a one-line hint says what to do.
+
+**Difficulty.** Something to do from the first second, a real hazard within ~4 s (one of each basic kind in Zurich). Hazard density,
+hazard chains and close pairs, hazard size, gap width and speed all ramp with distance (full by ~7 km, then a slower
+overdrive); every forced input comes a reaction time after the landing zone of whatever came before (landing zones are
+simulated: a fast rider's full jump), so the perfect bot never meets an unreactable hazard. Tuned against two human-like bots
+(`debug.autopilot: 'newcomer' | 'skilled'`: reaction delay, timing jitter, occasional misjudgment, limited look-ahead).
+
+**Run-ending hazards (round 19).** Every scene has new kinds from at least two families, drawn in its look and attached to something visible:
+overhead pieces you ride under and must not jump into (Zurich girder, Alps lift rope, caverns stalactite, Oslo mooring line, tundra ice lintel,
+birch low limb, Vienna pergola, gorge overhang, Barcelona balcony); rolling ones that leave their heap 1.25 s ahead and roll at the rider, jumped
+like a ground hazard (once passed they break up in the snow) (Alps snowball, caverns ice ball, Oslo barrel, birch log, gorge boulder, volcanic lava bomb); timed ones that warn for 0.8 s
+and are live 0.9 s of every 2.4 s, passed while they rest or jumped (Vienna jet, Barcelona iron gate, volcanic lava spurt). None needs a tuck, a
+flip or a power-up. The first minute is unchanged; overhead kinds unlock at 3.0 km, rolling at 3.9 km, timed at 4.8 km, pairs at 6.5 km
+(≈ 2:10); a kind's first two meetings come alone, in the easy form, with calm around them and a hint the first time. With the Shield on, rolling kinds and
+the brittle overhead ones (stalactite, ice lintel, low limb, pergola, overhang) shatter ("Smash"); the iron ones and the ropes (girder, lift rope,
+mooring line, balcony) deflect the rider down under them, and a live jet, gate or spurt deflects him through ("Deflect"); the run goes on either way. Code: `src/57-hazards.js`.
+
+**Giant rollers (round 22).** Late in a run (from ~5.6 km) a ball two rider heights across, the scene's own roller kind
+scaled up, comes in two forms (src/58-giants.js). *Crossing*: it rolls down a chute from the hillside behind the track and
+crosses it in ~0.55 s; a rumble and falling snow at the chute's top 1.5 s before it reaches the track, a striped mark where it
+crosses. Brake to let it pass, or jump it. *Chasing*: it breaks loose behind the rider at 1.45 x the soft cap (an arrow at the
+left edge while it is off screen) and smashes on a rock buttress after 3.2 s; race to stay ahead, or jump as it reaches you
+(it rolls under the jump). The first two of each are an easy show; the Shield does not stop them. `__mmgDebug.giantTrial`
+plays scripted inputs against one (tests/mechanics.js, "scripted").
+
+**Delivered obstacle art (round 22).** With art/<scene>/obstacles.svg present, the delivered group is the obstacle: the code
+drawing adds only what the art does not bring (a hut, a hull, the cave roof, background trees, walls), bridge-like pieces get
+the art's own support mirrored at their left end, a 3-px stripe runs exactly along an overhead underside, every art piece gets
+a dark outline (~1.5 screen px), ropes a dark under-stroke, balls a non-rotating shade, a dark ring and a warm outer ring; the
+heap stays after its ball has gone. Art kinds must reach a contrast of 25 (others 20).
+
+**Hazard look (round 21).** Every run-ending hazard speaks one danger language: a body darker and more saturated than the
+scenery, a thin bright rim on the side the rider comes from, red-and-dark warning stripes on the edge that hurts and a
+soft contact shadow; the old ground hazards get the shadow, a bright rim (a dark outline for light drawings) and their
+red glow. Each new kind is built into something that belongs where it stands (a footbridge with both abutments, lift
+pylons and their hut, a quay crane and a moored boat's mast, a real birch in the tree line, a run of pergola columns, a
+rock wall, a whole house front, an ice arch on two feet, a lower piece of cave roof; a cornice, log stack, barrel rack,
+scree chute or lava vent uphill of each rolling thing, which leaves a track; a real fountain, a gateway in a garden
+wall, a fissure field). `tests/contrast.js` (run by the audit) measures each kind against what is behind it in play.
+Ordered artwork (`art/<scene>/obstacles.svg`, groups and positions in `art/obstacles-prompts.md`) is picked up by the
+build when it arrives: the hazards then take the art's dimensions and draw it as their core (balls rotating), with the
+surroundings and the danger language around it; without the file the code drawing stands in.
+
+**Set pieces (round 19).** Optional, fair when missed, with an easy and a Pro form, a hint and a callout: the Alps mega ramp (a long steep in-run,
+a tall curved kicker and a long flight over the valley; scored by air time), Barcelona awnings and birch fir tops (bounce from one to the next),
+the gorge wall ride (up a curved sandstone face to its top), the tundra ice bridge (falls away behind the rider) and the caverns ice tube (a
+speed strip inside a translucent tube). Code: `src/56-structures.js`.
+
+Biomes join through a connector that suits the pair: a ridge crest with a fog bank, a cave mouth, the forest
+thickening, or a shoreline (each with a feature of its own).
+
+Upgrades sit on risky lines (over a gap, above a ledge, on a big-air arc, at the end of a
+rail); one is active at a time with a HUD timer. Since round 17 there are only two: Magnet (8 s, hearts fly to you) and
+Shield (6 s, a translucent bubble around the rider: obstacles shatter on it and score “Smash”; it does not help over
+holes, which still need a jump).
+
+Tricks (big air, backflips, grabs, grinds, loop, geyser launches, hop chains, rope springs, cliff drops, close calls) add to a chain shown above the rider
+with a callout ("Grab + Backflip +45"); a clean landing banks chain × biome multiplier, a crash or sloppy landing
+loses it. Rival flags mark where the top 10 players' best runs ended.
+
+## Project layout
+
+| Path | What it is |
+| --- | --- |
+| `game.html` | The page as an HTML fragment (used as-is for the claude.ai Artifact preview). |
+| `config.js` | Everything organisers edit: roster, charities, donation rule, UI text, leaderboard URL. |
+| `src/` | The game source, split into plain scripts sharing one scope (core, leaderboard, rider art, input, biomes, art loader, world, patterns, player, backdrop, world rendering, UI). |
+| `game.js` | **Generated** by `scripts/build.js` from `src/` (concatenated into one IIFE) and committed, so `game.html` works without a build. |
+| `art/` | Biome art (see `art/README.md`); `art/zurich/` holds the client's Zurich strips and props, `art/reference/` the concept images. |
+| `tests/` | Playwright and Node test suites (see `tests/README.md`). |
+| `photos/` | Rider portraits (384×384 PNG cutouts), referenced from `config.js`. |
+| `scripts/build.js` | Bundles `src/` into `game.js`, builds `public/` (full `index.html`, config, game, photos, art) and regenerates `lib/ids.json`. |
+| `api/scores.js` | Vercel serverless function: `GET` / `POST /api/scores`. |
+| `lib/scores-core.js` | Validation, best-run-per-player and ranking, shared by Vercel and the local server. |
+| `lib/store-upstash.js` | Storage on Upstash Redis (REST API, plain `fetch`). |
+| `lib/store-file.js` | Storage in a JSON file (local dev / simple self-hosting). |
+| `lib/ids.json` | Rider and charity ids the server accepts. Generated by the build; a copy is kept in the repo. |
+| `server/server.js` | Local server: serves `public/` and the same API backed by `server/data/scores.json`. |
+
+## Run locally
+
+Requires Node 18 or newer. There is nothing to install.
+
+```sh
+npm run dev            # = node scripts/build.js && node server/server.js
+# or
+node scripts/build.js
+node server/server.js  # http://localhost:3000
+PORT=8080 node server/server.js
+```
+
+Scores are kept in `server/data/scores.json` (override with `SCORES_FILE=/path/to/file.json`).
+Re-run the build after editing `game.html`, `config.js`, anything in `src/`, `photos/` or `art/`.
+Never edit `game.js` by hand: it is regenerated from `src/`.
+
+## Deploy on Vercel
+
+1. Push this folder to a Git repository and **import it as a new project** in Vercel.
+   `vercel.json` already sets the build command (`node scripts/build.js`) and output directory (`public`).
+   No framework preset is needed.
+2. In the project, open **Storage** (or the **Vercel Marketplace**) and add the **Upstash Redis** integration,
+   connected to this project. It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`
+   (`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` also work if you set them yourself).
+3. Deploy (or redeploy, so the function picks up the new environment variables).
+
+Without those variables `/api/scores` answers `503` and the game shows "Leaderboard offline",
+saving scores on each device only.
+
+## Leaderboard
+
+The game picks a backend at runtime:
+
+1. **REST** when `leaderboardUrl` in `config.js` is set (default `"/api"`). Each browser gets a random
+   player id (kept in `localStorage`) plus the nickname the player types. A run is sent only when it
+   beats that player's own best. The list refreshes when the leaderboard or game-over screen opens and
+   every 20 s while it stays open. Requests time out after 8 s; on failure the game falls back to the
+   local board with a visible "Leaderboard offline" note. If nothing answers at that URL at all (404),
+   it falls through quietly.
+2. **claude.ai Artifact `db`/`user`** when the page runs inside the Artifact viewer.
+3. **This device only** (`localStorage`) otherwise.
+
+REST contract:
+
+- `GET /api/scores?limit=100` → `{ "scores": [{ "id", "nick", "rider", "charity", "best", "hearts", "dist", "at" }] }`, best first, one row per player.
+  `id` is a public hash of the player id; the private player id is never returned.
+- `POST /api/scores` with `{ "playerId", "nick", "rider", "charity", "score", "hearts", "dist" }` → `{ "ok": true, "id", "best", "rank" }`.
+  The server keeps the best run per player; `dist` (integer metres, 0–1,000,000) is stored with that best run and drives the rival flags. It checks that `rider` and `charity` exist in `lib/ids.json`, trims the
+  nickname to 24 characters without control characters, accepts integer scores up to 5,000,000, caps request bodies at
+  2 KB and rate-limits each IP (12 posts and 120 reads per minute).
+
+To use a leaderboard on another host, set `leaderboardUrl` to its base URL (for example `"https://example.org/api"`).
+Set it to `""` to use only the Artifact or local board.
+
+Note: this is a friendly company game, not an anti-cheat system. A determined player can post any score that passes
+validation. If needed, the organisers can edit or delete entries in the Upstash console (`mmgride:scores`, a sorted set,
+and `mmgride:players`, a hash) or in `server/data/scores.json`.
+
+## Editing the game
+
+All edits go in `config.js`. Run `node scripts/build.js` afterwards (Vercel does this on every deploy),
+which also regenerates `lib/ids.json` so the server accepts the new ids.
+
+- **Roster**: entries in `roster`, shown in this order. Each has `id`, `name`, `role`, `photo`
+  (`photos/<id>.png`; falls back to a drawn portrait if it fails to load) and a `look` for the drawn rider:
+  `skin`, `hair`, `hairStyle` (`short`, `swept`, `slick`, `quiff`, `sidepart`, `buzz`, `bald`, `long`,
+  `longwavy`, `wavy`, `ponytail`, `curlybun`, `mediumwavy`, `sideswept`), `glasses`
+  (`round`, `rect`, `thinround`, `thinrect`, `rimless` or `null`), `beard` (`full`, `short`, `stubble`,
+  `moustache` or `null`), `beardColor`, `jacket`, `pants`, `board`, `scarf`.
+  All riders play identically; the look is cosmetic only.
+  Removing a rider: delete the entry and the photo. Existing leaderboard rows for that rider stay, shown as "Unknown rider".
+- **Charities**: `charities` entries with `id`, `name`, `blurb` (one line) and `color`.
+  Keep ids stable once people have played.
+- **Donation rule**: `donation.split` is the percentage for rank 1, 2, 3, … (default `[50, 30, 20]`).
+  Each player counts once with their best run; if two podium players ride for the same charity, their shares add up.
+  Set `donation.pot` to a number (for example `5000`) to show amounts in `donation.currency`; leave it `null` to show percentages only.
+- **Text**: `strings` holds the titles, buttons and help line.
+- **Biome order**: `biomeOrder` is the fixed opening sequence (default `['zurich']`); `chooseStartBiome: true` shows a "Start in" picker on the charity screen and the game-over card; the rest follow from a shuffle bag.
+- **Biome art**: `biomes.<id>.art` lists each biome's layers, foreground and props (see `art/README.md`); Zurich and the High Alps use the client's SVG sets.
+  `biomes.zurich.art.variant` is `'flat'` (the client's SVG layers, lit in code; default) or `'painted'` (the WebP strips).
+- **Debug** (testing only, keep the defaults for real play): `debug.autopilot` is `false`, `'safe'` (handles hazards)
+  or `true` (also flips and grabs); `debug.startBiome` starts runs in a given biome (instead of the `biomeOrder`
+  opening). Test-only keys: `timeScale`, `upgradeRate`, `upgradeKind` (`magnet` or `shield`), `hard` (force a challenge's hard form on or off), `patterns` (force a pattern
+  id per slot: `H`, `J`, `S`, `B`, `L` for a line, `A` for a big-air feature), `iceNeed`, `seed` (fixed world), `freezeAt` (stop the simulation at a time, for matched screenshots), `skip` (draw passes to leave out, for profiling), `lowBackdrop` (backdrop at 2/3 resolution), `calm` (seconds before the first forced input), `startDist`
+  (metres of difficulty to start with); `autopilot` also takes `'newcomer'` and `'skilled'` (human-like test bots). Runs with these settings still post scores, so don't publish with debug options switched on.
+
+## Rider sprites
+
+Riders are drawn from full-body sprites where they exist: `art/riders/<roster id>/neutral.webp`, `jump.webp`,
+`race.webp` (512 × 512) and `thumb.webp` (160 × 160), with `art/riders/manifest.json` giving per rider and pose the opaque
+bounding box and the board's underside (centre and angle). They are made from the traced sources in
+`assets-src/riders/<name>/` (never shipped) by `node scripts/make-sprites.js` (Playwright; a local dev step, commit its
+output). `config.js` → `riderSprites: { on, base, manifest }` switches the feature and names the paths.
+
+- The manifest is fetched once at boot; a rider's three poses when the rider is picked (rider confirmation) and at the
+  start of a ride. While they are loading nothing is drawn in the rider's place; the code-drawn body with the photo head is kept only
+  for a sprite that fails to load. Every rider on the roster has sprites; the title-screen demo uses them too.
+- Poses: `neutral` riding and grinding, `race` while tucking, `jump` in the air (flips and grabs rotate it) and in a
+  crash tumble. Two optional poses are used when a rider has them (`04-crash.svg`, `05-grind.svg` in the sources →
+  `crash.webp`, `grind.webp`): `crash` after a crash, anchored at the body centre instead of a board line, and `grind` on
+  rails. `ONLY=<source folder> node scripts/make-sprites.js` remakes a single rider and keeps the rest of the manifest. Pose changes cross-fade over ~80 ms; the landing squash carries over.
+- Anchoring: the board underside's centre sits on the rider's position, the sprite's own board angle (about −15° in the
+  jump pose) is undone, so the board follows the physics angle. On the ground the drawn angle eases by at most 5° a
+  frame, so a take-off or landing never shows a jump in the board angle (tests/mechanics.js: under 6° a frame, the
+  board's ends within 2 px of a straight ride line, flat or steep).
+- Size: the neutral figure is drawn 74 world px tall (`riderSprites.height` in `config.js`; 84–88 was tried in round 11 and
+  breaks the hazard-to-rider ratio for the smallest hazards, so 74 stays), so its board is ~51 px long (today's drawn board is
+  70 px: a factor of ~0.73) and the hazards keep their 0.85–1.32× rider-height relation. Physics, hitbox and camera are
+  unchanged. Each pose is drawn from a canvas pre-scaled to the on-screen size (re-made when the zoom changes by ~10 %).
+- The scarf, snow spray, trail and shadow are kept; the scarf starts at the same neck point (about 38 % down the
+  figure).
+- Menus: the rider confirmation shows the full-body neutral pose and the game-over card the thumb; the roster grid and
+  the leaderboard keep the photos.
