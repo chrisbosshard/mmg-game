@@ -4,7 +4,63 @@
  * ==================================================================== */
 const UI_SNOW = '#f4f2f7'; const UI_SCARF = '#f08a24'; // (round 24) the UI's snow and scarf, for the canvas popups and callouts
 // (round 24) the canvas text's soft shadow (screen px, like the HUD's): under the thin edge only, never under the fill
+/* (round 25) on a GPU canvas the popups, the chain and the trick callout are drawn once into a small sprite (the thin ink
+   edge with its blurred shadow, then the snow fill: the same drawing as below) and blitted after that; a blurred
+   shadow under stroked text every frame is a filter pass each time. The sprite is in device pixels and is set on whole
+   pixels while it matches the zoom (crisp, as drawn directly); it is re-made when the size moves by more than 1 %. */
+const TXT = { m: new Map(), frame: 0, ver: 0 };
+if (typeof document !== 'undefined' && document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { TXT.ver++; });
+function textSprite(text, F, lw, alphabetic) { // F: font size, lw: edge width, both in device px
+  const Fq = Math.max(4, Math.round(F * 2) / 2); const key = text + '|' + Fq + '|' + (alphabetic ? 1 : 0) + '|' + TXT.ver; let q = TXT.m.get(key);
+  if (!q) {
+    if (TXT.m.size > 24) { let old = null; for (const [k2, v] of TXT.m) if (!old || v.used < old[1].used) old = [k2, v]; cvFree(old[1].c); TXT.m.delete(old[0]); }
+    const c = document.createElement('canvas'); let g = c.getContext('2d'); const font = `500 ${Fq}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; g.font = font; const pad = 20 + Math.ceil(lw);
+    const tw = g.measureText(text).width; c.width = Math.ceil(tw) + 2 * pad; c.height = Math.ceil(Fq * 1.5) + 2 * pad; g = c.getContext('2d'); g.font = font;
+    const ax = c.width / 2; const ay = alphabetic ? pad + Math.round(Fq * 1.1) : c.height / 2; g.textAlign = 'center'; g.textBaseline = alphabetic ? 'alphabetic' : 'middle'; g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = 'rgba(31,33,64,0.75)';
+    g.shadowColor = 'rgba(20,18,48,0.5)'; g.shadowBlur = 8; g.shadowOffsetY = 1; g.strokeText(text, ax, ay); g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetY = 0; g.fillStyle = UI_SNOW; g.fillText(text, ax, ay);
+    q = { c, ax, ay, F: Fq }; TXT.m.set(key, q);
+  }
+  q.used = TXT.frame; return q;
+}
+// draws text centred on device point (dx, dy) (its middle, or its baseline when alphabetic) at font size F with opacity a
+function drawTextSprite(text, dx, dy, F, lw, a, alphabetic) {
+  const q = textSprite(text, F, lw, alphabetic); const k = F / q.F; ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a;
+  if (Math.abs(k - 1) < 0.004) ctx.drawImage(q.c, Math.round(dx - q.ax), Math.round(dy - q.ay)); else ctx.drawImage(q.c, dx - q.ax * k, dy - q.ay * k, q.c.width * k, q.c.height * k);
+  ctx.restore();
+}
 function softShadow(on) { if (on) { ctx.shadowColor = 'rgba(20,18,48,0.5)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 1; } else { ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; } }
+/* (round 25) which rasteriser draws the canvas decides what is cheap. On a graphics card (the normal case in a browser) an
+   image blit, a plain rectangle, a circle or a butt-capped line is nearly free, while every large or many-part path is
+   rasterised to a coverage mask on the CPU and uploaded, frame after frame; in software rendering a solid path fill is
+   the cheapest thing there is and a scaled blit is dear. So the big static shapes (the terrain, rails, set pieces, hazards with
+   their outlines) are drawn from cached world-space tiles on a GPU canvas and as plain fills on a software canvas.
+   GPU.on: config gpuCanvas ('auto' = any browser whose WebGL reports a hardware renderer: everything but the known software
+   renderers (SwiftShader, llvmpipe, "Software ...") and a browser without WebGL; true / false force it), debug.gpuPath
+   overrides (the tests set it). Only Chromium's GPU canvas could be measured (round 25): Safari and Firefox get the
+   cached path on the strength of the same principle, unmeasured; gpuCanvas: false in config.js is the way back.
+   The caches' canvases are counted and capped (gpuMem, GPU.cap below): a phone browser allows a page only so much canvas memory. */
+const GPU = { on: (() => {
+  if (DBG.gpuPath != null) return !!DBG.gpuPath; if (CFG.gpuCanvas === true || CFG.gpuCanvas === false) return CFG.gpuCanvas;
+  try { const c = document.createElement('canvas'); const gl = c.getContext('webgl') || c.getContext('experimental-webgl'); if (!gl) return false;
+    const e = gl.getExtension('WEBGL_debug_renderer_info'); const r = String(e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) || '');
+    const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+    return !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(r); } catch (er) { return false; } // (Safari's masked "Apple GPU" and Firefox's sanitised names count as hardware)
+})(), cap: 0, capped: 0, tight: 0 };
+/* the caches' canvas memory (4 bytes a pixel): the terrain tiles, the world-layer tiles, the small sprites and the text
+   sprites. A canvas that leaves a cache is released at once (width = height = 0: Safari keeps a canvas's memory until
+   then), the pools keep only the empty elements. GPU.cap (set each frame from the stage's size: three stages' worth,
+   at least 48 MB, at most 192 MB) bounds the total: over it, the largest world-layer drawings go back to being drawn
+   directly while they are in view (wlFrame), and if the terrain tiles alone pass it, the terrain is drawn directly for
+   the rest of the session (drawTerrainTiles). No canvas is larger than 4096 px high and (400 world px at the tile
+   scale + 2) wide, far under a phone's 16.7 M px a canvas. */
+function cvBytes(c) { return c ? c.width * c.height * 4 : 0; }
+function cvFree(c) { if (c) { c.width = 0; c.height = 0; } return c; }
+function gpuMem() {
+  let terrain = 0; for (const t of TT.tiles.values()) terrain += cvBytes(t.c) + cvBytes(t.d);
+  let layers = 0; for (const o of WL.owners) { const c = o._wl; if (c) for (const t of c.tiles.values()) layers += cvBytes(t.c); }
+  let sprites = 0; for (const q of SPR.values()) sprites += cvBytes(q.c); let text = 0; for (const q of TXT.m.values()) text += cvBytes(q.c);
+  return { terrain, layers, sprites, text, total: terrain + layers + sprites + text, cap: GPU.cap, capped: GPU.capped };
+}
 /* (round 25) adaptive resolution: a ride that stays under ~43 frames a second (two 2-second windows in a row) lowers the
    canvas resolution one step: 3/4, then 1/2 of the display's, never under one canvas pixel per CSS pixel. It only goes
    down: what a frame costs depends far more on what is on screen than on anything measured before and after a step, so
@@ -45,9 +101,12 @@ function propImg(kind, x, h, seed) {
 }
 
 /* ---------------- terrain ---------------- */
-// particles in one path per kind and fade level (4 levels) instead of one fill each
+// particles in one path per kind and fade level (4 levels) instead of one fill each. (round 25) On a GPU canvas each
+// particle is its own circle (drawParticlesGpu): a single circle is a ready-made shape there, while one path of many
+// scattered circles is rasterised to a mask as large as their whole spread, every frame
 const PART_COL = { spark: [255, 214, 110] };
 function drawParticles(P) {
+  if (SKIP.has('particles')) return; if (GPU.on) { drawParticlesGpu(P); return; }
   for (const kind of ['snow', 'spark', 'chunk']) {
     for (let lv = 0; lv < 4; lv++) {
       let any = false;
@@ -61,34 +120,63 @@ function drawParticles(P) {
     }
   }
 }
-function drawTerrainRun(pts, P, yBot, s, style, gL, gR) {
-  if (pts.length < 2) return;
+function drawParticlesGpu(P) {
+  for (const kind of ['snow', 'spark', 'chunk']) {
+    for (let lv = 0; lv < 4; lv++) {
+      let any = false;
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i]; if ((p.kind === kind) !== true) continue; const a = p.life / p.max; if (Math.min(3, (a * 4) | 0) !== lv) continue;
+        if (!any) { any = true; const a2 = (lv + 0.5) / 4; ctx.fillStyle = kind === 'chunk' ? rgbStr(P.body, a2) : kind === 'snow' ? rgbStr(P.snowHi, a2 * 0.95) : rgbStr(PART_COL[kind], a2); }
+        const r = p.size * (kind === 'spark' ? 1 : 0.6 + a * 0.6); ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.fill();
+      }
+    }
+  }
+}
+// one run of terrain between two holes: its geometry (terrainRunGeom: the sampled ride line, the snow band's thinning f on
+// walls, the smoothed line sm of the deep band) and its painting (paintTerrainRun), which the direct draw and the cached
+// tiles share
+function terrainRunGeom(pts, s, gL, gR) {
   // a hole's banks (gL: the run starts at a hole's landing lip, gR: it ends at a take-off lip): the band ends in an oblique
   // cut along the depth vector and the front face in a vertical edge under its lower corner (see 'terrain breaks')
-  const top = Math.min(...pts.map((p) => p[1])) - 400; ctx.save();
-  if (gR) { const a = pts[pts.length - 2]; const b = pts[pts.length - 1]; const m = (b[1] - a[1]) / Math.max(1e-3, b[0] - a[0]); pts = pts.concat([[b[0] + HOLE_DX + 8, b[1] + m * (HOLE_DX + 8)]]);
-    const fx = b[0] + HOLE_DX; const fy = b[1] + m * HOLE_DX + BAND; ctx.beginPath(); ctx.moveTo(pts[0][0] - 60, top); ctx.lineTo(b[0], top); ctx.lineTo(b[0], b[1]); ctx.lineTo(fx, fy); ctx.lineTo(fx, yBot + 40); ctx.lineTo(pts[0][0] - 60, yBot + 40); ctx.closePath(); ctx.clip(); }
-  if (gL) { const p0 = pts[0]; const fx = p0[0] + HOLE_DX; const fy = world.ry(fx) + BAND; const xe = pts[pts.length - 1][0] + 60;
-    ctx.beginPath(); ctx.moveTo(p0[0], top); ctx.lineTo(p0[0], p0[1]); ctx.lineTo(fx, fy); ctx.lineTo(fx, yBot + 40); ctx.lineTo(xe, yBot + 40); ctx.lineTo(xe, top); ctx.closePath(); ctx.clip(); }
-  // the body: one solid fill (a full-height gradient was the costliest fill of the frame on phones), then a lighter
-  // band just under the surface for the light-to-deep fade
-  ctx.fillStyle = rgbStr(mixRgb(P.body, P.deep, 0.55)); ctx.beginPath(); ctx.moveTo(pts[0][0], yBot);
-  for (const p of pts) ctx.lineTo(p[0], p[1]);
-  ctx.lineTo(pts[pts.length - 1][0], yBot); ctx.closePath(); ctx.fill();
+  const G = { gL, gR, top: Math.min(...pts.map((p) => p[1])) - 400, x0: pts[0][0], lip: null, m: 0 };
+  if (gR) { const a = pts[pts.length - 2]; const b = pts[pts.length - 1]; const m = (b[1] - a[1]) / Math.max(1e-3, b[0] - a[0]); pts = pts.concat([[b[0] + HOLE_DX + 8, b[1] + m * (HOLE_DX + 8)]]); G.lip = b; G.m = m; }
   // the snow band is the top surface: where the profile turns steeper than ~55 degrees (the fall of a step, a cliff, a
   // drop) it thins smoothly to nothing by ~65 degrees, so a drop reads as a snow lip, a bare wall and snow again at the foot
   const f0 = pts.map((p, i) => { const a = pts[Math.max(0, i - 1)]; const b = pts[Math.min(pts.length - 1, i + 1)]; const deg = Math.atan2(Math.abs(b[1] - a[1]), Math.max(1e-3, b[0] - a[0])) * 180 / Math.PI; const u = clamp((deg - 55) / 10, 0, 1); return 1 - u * u * (3 - 2 * u); });
-  const f = f0.map((v, i) => { let m = v; for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 1, i + 2); j++) m = Math.min(m, f0[j] + Math.abs(pts[j][0] - pts[i][0]) / 30); return m; }); // no hard start or stop of the band
+  G.f = f0.map((v, i) => { let m = v; for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 1, i + 2); j++) m = Math.min(m, f0[j] + Math.abs(pts[j][0] - pts[i][0]) / 30); return m; }); // no hard start or stop of the band
+  // the deep light-to-dark band follows a smoothed ride line (a moving average over ~20 points), so under a drop it
+  // turns a soft diagonal instead of a vertical step (the round-10 'ghost column')
+  // (round 13: averaged over a fixed distance, +-240 px, not over a number of points: a drop is sampled every 3 px, so
+  // 20 points spanned only 60 px there and the band's lower edge still fell almost vertically under tall drops)
+  const yAt = (x) => { let lo = 0; let hi = pts.length - 1; if (x <= pts[0][0]) return pts[0][1]; if (x >= pts[hi][0]) return pts[hi][1]; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][0] <= x) lo = m; else hi = m; } const a = pts[lo]; const b = pts[hi]; return a[1] + (b[1] - a[1]) * (x - a[0]) / Math.max(1e-3, b[0] - a[0]); };
+  G.sm = pts.map((p) => { let a = 0; for (let k = -6; k <= 6; k++) a += Math.max(yAt(p[0] + k * 40), p[1]); return a / 13; });
+  G.pts = pts; return G;
+}
+// mode 0: the whole run as it has always been drawn (the direct drawing). The cached tiles split it in two, because the
+// deep band's lower edge lies 150 SCREEN px under the smoothed line at any zoom: mode 1, the top: the body in the band's
+// tone (what 85 % body over the deep fill comes to), the snow bands and the snow line; mode 2, the deep fill: everything
+// below the smoothed line itself, which the tiles draw shifted down by that depth at the frame's zoom
+// (the band's tone is computed the way the software canvas blends "body at alpha 0.85 over the deep fill" in 8 bits, so the
+// tiles' flat tones are the direct drawing's to the level)
+function terrainTones(P) { const deep = mixRgb(P.body, P.deep, 0.55); return { deep: rgbStr(deep), band: rgbStr(deep.map((d, c) => Math.round((P.body[c] | 0) * 217 / 255) + (((d | 0) * 39) >> 8))) }; }
+function paintTerrainRun(G, P, yBot, s, style, mode) {
+  const pts = G.pts; const f = G.f; const sm = G.sm; const top = G.top; ctx.save();
+  if (mode === 2) { // only the hole walls bound the deep fill (the oblique cuts are in the snow band, far above it)
+    const xa = G.gL ? pts[0][0] + HOLE_DX : G.x0 - 60; const xb = G.gR ? G.lip[0] + HOLE_DX : pts[pts.length - 1][0] + 60; ctx.beginPath(); ctx.rect(xa, top, xb - xa, yBot + 40 - top); ctx.clip();
+    ctx.fillStyle = terrainTones(P).deep; ctx.beginPath(); ctx.moveTo(pts[0][0], yBot); for (let j = 0; j < pts.length; j++) ctx.lineTo(pts[j][0], sm[j]); ctx.lineTo(pts[pts.length - 1][0], yBot); ctx.closePath(); ctx.fill(); ctx.restore(); return;
+  }
+  if (G.gR) { const b = G.lip; const m = G.m; const fx = b[0] + HOLE_DX; const fy = b[1] + m * HOLE_DX + BAND; ctx.beginPath(); ctx.moveTo(G.x0 - 60, top); ctx.lineTo(b[0], top); ctx.lineTo(b[0], b[1]); ctx.lineTo(fx, fy); ctx.lineTo(fx, yBot + 40); ctx.lineTo(G.x0 - 60, yBot + 40); ctx.closePath(); ctx.clip(); }
+  if (G.gL) { const p0 = pts[0]; const fx = p0[0] + HOLE_DX; const fy = world.ry(fx) + BAND; const xe = pts[pts.length - 1][0] + 60;
+    ctx.beginPath(); ctx.moveTo(p0[0], top); ctx.lineTo(p0[0], p0[1]); ctx.lineTo(fx, fy); ctx.lineTo(fx, yBot + 40); ctx.lineTo(xe, yBot + 40); ctx.lineTo(xe, top); ctx.closePath(); ctx.clip(); }
+  // the body: one solid fill (a full-height gradient was the costliest fill of the frame on phones), then a lighter
+  // band just under the surface for the light-to-deep fade
+  ctx.fillStyle = mode === 1 ? terrainTones(P).band : rgbStr(mixRgb(P.body, P.deep, 0.55)); ctx.beginPath(); ctx.moveTo(pts[0][0], yBot);
+  for (const p of pts) ctx.lineTo(p[0], p[1]);
+  ctx.lineTo(pts[pts.length - 1][0], yBot); ctx.closePath(); ctx.fill();
   const band = (c, th) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts) ctx.lineTo(p[0], p[1]); for (let j = pts.length - 1; j >= 0; j--) ctx.lineTo(pts[j][0], pts[j][1] + th * f[j]); ctx.closePath(); ctx.fill(); };
   if (style === 'thinice') { band(rgbStr(mixRgb(P.water, P.snowHi, 0.45), 0.92), 14); }
   else {
-    // the deep light-to-dark band follows a smoothed ride line (a moving average over ~20 points), so under a drop it
-    // turns a soft diagonal instead of a vertical step (the round-10 'ghost column')
-    // (round 13: averaged over a fixed distance, +-240 px, not over a number of points: a drop is sampled every 3 px, so
-    // 20 points spanned only 60 px there and the band's lower edge still fell almost vertically under tall drops)
-    const yAt = (x) => { let lo = 0; let hi = pts.length - 1; if (x <= pts[0][0]) return pts[0][1]; if (x >= pts[hi][0]) return pts[hi][1]; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][0] <= x) lo = m; else hi = m; } const a = pts[lo]; const b = pts[hi]; return a[1] + (b[1] - a[1]) * (x - a[0]) / Math.max(1e-3, b[0] - a[0]); };
-    const sm = pts.map((p) => { let a = 0; for (let k = -6; k <= 6; k++) a += Math.max(yAt(p[0] + k * 40), p[1]); return a / 13; });
-    ctx.globalAlpha = 0.85; ctx.fillStyle = rgbStr(P.body); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts) ctx.lineTo(p[0], p[1]); for (let j = pts.length - 1; j >= 0; j--) ctx.lineTo(pts[j][0], sm[j] + 150 / s); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+    if (mode === 0) { ctx.globalAlpha = 0.85; ctx.fillStyle = rgbStr(P.body); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts) ctx.lineTo(p[0], p[1]); for (let j = pts.length - 1; j >= 0; j--) ctx.lineTo(pts[j][0], sm[j] + 150 / s); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
     band(rgbStr(mixRgb(P.snowTop, P.body, 0.35)), BAND); band(rgbStr(P.snowTop), BAND / 2);
   }
   // the bright snow line, only along the snow (it fades out with the band on a wall)
@@ -96,6 +184,195 @@ function drawTerrainRun(pts, P, yBot, s, style, gL, gR) {
   for (let i = 0; i < pts.length; i++) { if (f[i] > 0.5) { if (on) ctx.lineTo(pts[i][0], pts[i][1]); else ctx.moveTo(pts[i][0], pts[i][1]); on = true; } else on = false; }
   ctx.stroke(); ctx.restore();
 }
+function drawTerrainRun(pts, P, yBot, s, style, gL, gR) { if (pts.length < 2) return; paintTerrainRun(terrainRunGeom(pts, s, gL, gR), P, yBot, s, style, 0); }
+// the terrain between xa and xb as runs split at the holes; a drop (a 'kick' gap) is part of its run, sampled finely
+function terrainRuns(xa, xb, stepX, cb) {
+  const w = world; let pts = []; let runFrom = null; const flush = (to) => { if (pts.length) cb(pts, runFrom, to || null); pts = []; runFrom = null; };
+  for (let x = xa; x <= xb + stepX; x += stepX) {
+    const gp = w.gapAt(x);
+    if (gp && gp.kind === 'kick') { const n = Math.max(4, Math.ceil((gp.x1 - gp.x0) / 3)); for (let k = 0; k <= n; k++) { const xx = lerp(gp.x0, gp.x1, k / n); pts.push([xx, w.ry(xx)]); } x = gp.x1 - stepX + 0.01; continue; } // a drop: one unbroken hillside, sampled finely so the lip stays round
+    if (gp) { if (pts.length) { pts.push([gp.x0, w.ry(gp.x0)]); flush(gp); } x = gp.x1 - stepX + 0.01; continue; } // a hole (snow bridges are drawn separately over their gorge)
+    if (!pts.length) { const gPrev = w.gaps.find((q) => q.kind !== 'kick' && Math.abs(q.x1 - x) <= stepX); if (gPrev) { pts.push([gPrev.x1, w.ry(gPrev.x1)]); runFrom = gPrev; } }
+    pts.push([x, w.ry(x)]);
+  }
+  flush();
+}
+/* (round 25) the terrain on a GPU canvas: world-space tiles, TT.W world px wide, each rendered once (the same painting
+   as the direct draw, into two canvases at the tile scale TT.ts: the top and the deep fill, see paintTerrainRun) and
+   then only blitted; below a tile the body is one opaque rectangle per stretch of solid ground. The tile scale follows the camera's zoom in steps (a tile is drawn up
+   to 12 % smaller or larger than rendered; a stale tile is re-rendered one per frame); a biome change cross-fades
+   the two biomes' tiles (the palette mix is linear, so that is the same colour), nothing is re-rendered for it. */
+// a tile is always drawn resampled (it sits at a fraction of a pixel and up to 2 % off its scale), which softens thin
+// lines by about half a pixel. On a 1x display that would show, so there the tiles hold twice the resolution and are
+// drawn scaled down (crisp); on a 2x display half a device pixel is a quarter of a CSS pixel and the tiles stay 1:1
+function tileQ() { return clamp(2 / DPR, 1, 2); }
+const TT = { W: 400, tiles: new Map(), pool: [], ts: 0, world: null, dpr: 0, frame: 0, renders: 0, off: false, soft: DBG.tileSoft !== false };
+function ttClear() { for (const t of TT.tiles.values()) TT.pool.push(cvFree(t.c), cvFree(t.d)); TT.tiles.clear(); if (TT.pool.length > 24) TT.pool.length = 24; }
+function ttRender(t, b, i) {
+  const w = world; const T = TT; const X0 = i * T.W; const X1 = X0 + T.W; const ts = T.ts; const k = ts * DPR * tileQ(); const P = BIOME[b].P; const M = 300; const stepX = 11 / ts;
+  const runs = []; terrainRuns(Math.floor((X0 - M) / stepX) * stepX, X1 + M, stepX, (pts, gL, gR) => { if (pts.length >= 2) runs.push(terrainRunGeom(pts, ts, gL, gR)); });
+  // the two canvases' heights: the top from just above the highest snow in the tile to just below its snow band, the
+  // deep fill from just above the smoothed line's highest point in the tile to just below its lowest
+  let ymin = 1e9; let ymax = -1e9; let smin = 1e9; let smax = -1e9; const e = 4 / k;
+  for (const G of runs) for (let j = 0; j < G.pts.length; j++) { const x = G.pts[j][0]; if (x < X0 - e - stepX || x > X1 + e + stepX) continue; const y = G.pts[j][1]; if (y < ymin) ymin = y; if (y > ymax) ymax = y; const m = G.sm[j]; if (m < smin) smin = m; if (m > smax) smax = m; }
+  if (ymin > ymax) { ymin = ymax = smin = smax = w.ry(X0); } // all hole: empty tiles
+  const cw = Math.ceil(T.W * k) + 2; const mk = (c, y0, y1, mode) => { const top = y0 - 6 - 4 / ts; const ch = clamp(Math.ceil((y1 + 6 - top) * k), 1, 4096); c.width = cw; c.height = ch; const g = c.getContext('2d', T.soft ? { willReadFrequently: true } : undefined);
+    g.setTransform(k, 0, 0, k, 1 - X0 * k, -top * k); const bot = top + ch / k; const saved = ctx; ctx = g; try { for (const G of runs) paintTerrainRun(G, P, bot + 60, ts, null, mode); } finally { ctx = saved; } return [top, bot]; };
+  if (!t) t = { c: T.pool.pop() || document.createElement('canvas'), d: T.pool.pop() || document.createElement('canvas') };
+  const [top, bot] = mk(t.c, ymin, ymax + BAND + 4, 1); const [dtop, dbot] = mk(t.d, smin, smax, 2);
+  // the solid ground below the tiles: everything but the holes (a hole's walls are the vertical edges HOLE_DX right of its lips)
+  const solid = []; let a = X0 - 1 / k; const xe = X1 + 1 / k; const holes = w.gaps.filter((q) => q.kind !== 'kick' && q.x1 + HOLE_DX > a && q.x0 + HOLE_DX < xe).sort((p, q) => p.x0 - q.x0);
+  for (const q of holes) { if (q.x0 + HOLE_DX > a) solid.push([a, q.x0 + HOLE_DX]); a = Math.max(a, q.x1 + HOLE_DX); } if (a < xe) solid.push([a, xe]);
+  const tones = terrainTones(P); t.b = b; t.i = i; t.ts = ts; t.k = k; t.x = X0 - 1 / k; t.top = top; t.bot = bot; t.dtop = dtop; t.dbot = dbot; t.solid = solid; t.band = tones.band; t.deep = tones.deep; T.renders++;
+  return t;
+}
+function drawTerrainTiles(x0, x1, yBot, s) {
+  const T = TT; const w = world; const bl = Backdrop.blend; T.frame++;
+  if (T.frame % 30 === 0 && GPU.cap > 0) { let b = 0; for (const t of T.tiles.values()) b += cvBytes(t.c) + cvBytes(t.d); if (b > GPU.cap) { T.off = true; GPU.capped++; ttClear(); return false; } } // (the memory cap, see gpuMem: the caller draws the terrain directly from here on)
+  const A = bl.A; const B = bl.B !== bl.A && bl.f > 0.004 ? bl.B : null; const f = bl.f; let budget = 1; const D = 150 / s; // the deep fill starts 150 screen px under the smoothed line
+  const i0 = Math.floor(x0 / T.W); const i1 = Math.floor(x1 / T.W);
+  const get = (b, i, must) => { const key = b + ':' + i; let t = T.tiles.get(key);
+    if (!t) { if (!must && budget <= 0) return null; if (!must) budget--; t = ttRender(null, b, i); T.tiles.set(key, t); }
+    else if (t.ts !== T.ts && budget > 0) { budget--; ttRender(t, b, i); }
+    return t; };
+  // four layers per tile, bottom to top: the band's tone down to the screen's foot, the top tile, the deep tone from under
+  // the deep tile down, the deep tile. At a biome boundary each layer is drawn for the old biome and then, at the
+  // blend's strength, for the new one (layer by layer, so every pixel ends as the mix of the two biomes' colours)
+  const rects = (t, col, y) => { ctx.fillStyle = col; for (const q of t.solid) ctx.fillRect(q[0], y, q[1] - q[0], yBot - y); };
+  const layer = (t, n) => { if (n === 0) rects(t, t.band, t.bot - 2 / t.k); else if (n === 1) ctx.drawImage(t.c, t.x, t.top, t.c.width / t.k, t.c.height / t.k); else if (n === 2) rects(t, t.deep, t.dbot + D - 2 / t.k); else ctx.drawImage(t.d, t.x, t.dtop + D, t.d.width / t.k, t.d.height / t.k); };
+  // (a layer at a time across all the tiles, not a tile at a time: a tile's rectangles end on a fraction of a pixel, and
+  // the next tile's lower layer over this tile's upper one left a 1-px seam a few levels off)
+  const row = []; for (let i = i0; i <= i1; i++) row.push([get(A, i, true), B ? get(B, i, f > 0.03) : null]);
+  for (let n = 0; n < 4; n++) for (const [tA, tB] of row) { layer(tA, n); if (tB) { ctx.globalAlpha = f; layer(tB, n); ctx.globalAlpha = 1; } }
+  if (budget > 0 && (i1 + 1) * T.W + T.W < w.pts[w.pts.length - 2].x) { get(A, i1 + 1, false); if (B && budget > 0) get(B, i1 + 1, false); } // the tile about to scroll in, ahead of time
+  for (const [key, t] of T.tiles) if (t.i < i0 - 1 || t.i > i1 + 2 || (t.b !== A && t.b !== bl.B)) { T.tiles.delete(key); cvFree(t.c); cvFree(t.d); if (T.pool.length < 24) T.pool.push(t.c, t.d); }
+  return true;
+}
+/* (round 25) static world drawings on a GPU canvas (rails, benches, walls, the set pieces' structures): the same idea as the
+   terrain tiles. wlDraw(owner, sig, P, paint): `paint` draws the thing in world coordinates with the global ctx; it runs
+   once against a recorder that only notes where it draws (per 400-px tile column, so each tile's canvas is just as tall
+   as what is in it), then once per tile into that tile's canvas, and after that the tiles are blitted. Re-rendered when
+   the tile scale moves (stale tiles: WL.budget per frame), when artwork arrives (Art.stats) or `sig` changes; not
+   used while the palette is moving at a biome boundary (wlDraw returns false: the caller draws directly). Tiles abut
+   exactly (the source rectangle leaves out the 1 px border): Chromium does not anti-alias the edges of an upright
+   image, so every pixel is drawn once, translucent drawings included. WLPART: 0 everything (direct), 1 the static part
+   (into a tile), 2 the moving part (every frame, over the tiles). */
+const WL = { on: GPU.on && DBG.worldCache !== false, TW: 400, owners: new Set(), pool: [], budget: 0, frame: 0, renders: 0, x0: 0, x1: 0, a: 0, e: 0, snap: DBG.snapTiles != null ? !!DBG.snapTiles : !/Chrome\/|Chromium\//.test(navigator.userAgent), soft: DBG.tileSoft !== false };
+let WLPART = 0;
+const WL_GRAD = { addColorStop() {} };
+function wlRec(TW) {
+  let m = [1, 0, 0, 1, 0, 0]; const stack = []; let cx = 0; let cy = 0; let sx = 0; let sy = 0; let has = false; let lw = 1;
+  const rec = { B: new Map(), pad: 2, bad: false, ctx: null }; const B = rec.B;
+  const add = (i, y0, y1) => { const q = B.get(i); if (!q) B.set(i, [y0, y1]); else { if (y0 < q[0]) q[0] = y0; if (y1 > q[1]) q[1] = y1; } };
+  const seg = (x1, y1, x2, y2) => {
+    if (x2 < x1) { const a = x1; x1 = x2; x2 = a; const b = y1; y1 = y2; y2 = b; }
+    const i1 = Math.floor(x1 / TW); const i2 = Math.floor(x2 / TW);
+    if (i1 === i2) { add(i1, Math.min(y1, y2), Math.max(y1, y2)); return; }
+    if (i2 - i1 > 300) { rec.bad = true; return; }
+    const dy = (y2 - y1) / (x2 - x1);
+    for (let i = i1; i <= i2; i++) { const xa = Math.max(x1, i * TW); const xb = Math.min(x2, (i + 1) * TW); const ya = y1 + (xa - x1) * dy; const yb = y1 + (xb - x1) * dy; add(i, Math.min(ya, yb), Math.max(ya, yb)); }
+  };
+  const fin = (...a) => { for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) return false; return true; };
+  const tp = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  const mv = (x, y) => { if (!fin(x, y)) return; const p = tp(x, y); cx = sx = p[0]; cy = sy = p[1]; has = true; };
+  const ln = (x, y) => { if (!fin(x, y)) return; const p = tp(x, y); if (has) seg(cx, cy, p[0], p[1]); else { sx = p[0]; sy = p[1]; has = true; seg(p[0], p[1], p[0], p[1]); } cx = p[0]; cy = p[1]; };
+  const close = () => { if (has) { seg(cx, cy, sx, sy); cx = sx; cy = sy; } };
+  const box = (x, y, w, h) => { if (!fin(x, y, w, h)) return; const a = tp(x, y); const b = tp(x + w, y); const c = tp(x + w, y + h); const d = tp(x, y + h); seg(a[0], a[1], b[0], b[1]); seg(b[0], b[1], c[0], c[1]); seg(c[0], c[1], d[0], d[1]); seg(d[0], d[1], a[0], a[1]); };
+  const sf = () => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); const note = () => { rec.pad = Math.max(rec.pad, lw * sf() * 2 + 2); };
+  const text = (c, t, x, y) => { if (!fin(x, y)) return; const fs = parseFloat((String(c.font || '').match(/(\d+(\.\d+)?)px/) || [0, 20])[1]); const tw = c.measureText(t).width; box(x - tw, y - fs, 2 * tw, 2 * fs); };
+  const c = {
+    save() { stack.push(m.slice()); }, restore() { if (stack.length) m = stack.pop(); },
+    translate(x, y) { if (!fin(x, y)) return; m[4] += m[0] * x + m[2] * y; m[5] += m[1] * x + m[3] * y; },
+    scale(x, y) { if (!fin(x, y)) return; m[0] *= x; m[1] *= x; m[2] *= y; m[3] *= y; },
+    rotate(a) { if (!fin(a)) return; const co = Math.cos(a); const si = Math.sin(a); const a0 = m[0]; const a1 = m[1]; m[0] = a0 * co + m[2] * si; m[1] = a1 * co + m[3] * si; m[2] = -a0 * si + m[2] * co; m[3] = -a1 * si + m[3] * co; },
+    transform(a, b, c2, d, e, f) { if (!fin(a, b, c2, d, e, f)) return; const n = [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c2 + m[2] * d, m[1] * c2 + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]]; m = n; },
+    setTransform() { rec.bad = true; }, resetTransform() { rec.bad = true; }, getTransform() { rec.bad = true; return new DOMMatrix(); },
+    beginPath() { has = false; }, moveTo: mv, lineTo: ln, closePath: close,
+    quadraticCurveTo(a, b, x, y) { const ox = cx; const oy = cy; const h0 = has; ln(a, b); ln(x, y); if (h0) seg(cx, cy, ox, oy); },
+    bezierCurveTo(a, b, c2, d, x, y) { const ox = cx; const oy = cy; const h0 = has; ln(a, b); ln(c2, d); ln(x, y); if (h0) seg(cx, cy, ox, oy); },
+    arc(x, y, r, a0, a1) { if (!fin(x, y, r, a0, a1)) return; ln(x + r * Math.cos(a0), y + r * Math.sin(a0)); box(x - r, y - r, 2 * r, 2 * r); const p = tp(x + r * Math.cos(a1), y + r * Math.sin(a1)); cx = p[0]; cy = p[1]; },
+    ellipse(x, y, rx, ry, rot, a0, a1) { if (!fin(x, y, rx, ry)) return; const r = Math.max(rx, ry); ln(x, y); box(x - r, y - r, 2 * r, 2 * r); },
+    arcTo(x1, y1, x2, y2) { ln(x1, y1); ln(x2, y2); },
+    rect(x, y, w, h) { box(x, y, w, h); mv(x, y); }, roundRect(x, y, w, h) { box(x, y, w, h); mv(x, y); },
+    fill() { close(); }, clip() { close(); }, stroke() { note(); },
+    fillRect: box, clearRect: box, strokeRect(x, y, w, h) { box(x, y, w, h); note(); },
+    drawImage(img, ...a) { if (a.length >= 8) box(a[4], a[5], a[6], a[7]); else if (a.length >= 4) box(a[0], a[1], a[2], a[3]); else box(a[0], a[1], img.width, img.height); },
+    fillText(t, x, y) { text(this, t, x, y); }, strokeText(t, x, y) { text(this, t, x, y); note(); },
+    measureText(t) { const f = stageCtx.font; stageCtx.font = this.font || f; const r = stageCtx.measureText(t); stageCtx.font = f; return r; },
+    createLinearGradient: () => WL_GRAD, createRadialGradient: () => WL_GRAD, createConicGradient: () => WL_GRAD, createPattern: () => null,
+    setLineDash() {}, getLineDash: () => [], isPointInPath: () => false, isPointInStroke: () => false
+  };
+  Object.defineProperty(c, 'lineWidth', { get: () => lw, set: (v) => { if (Number.isFinite(v) && v > 0) lw = v; } });
+  Object.defineProperty(c, 'shadowBlur', { get: () => 0, set: (v) => { if (v > 0) rec.pad = Math.max(rec.pad, v * 3); } });
+  rec.ctx = c; return rec;
+}
+// the stage's drawing state that a painting may rely on without setting it (the cap and join of its strokes, ...)
+const WL_STATE = ['lineCap', 'lineJoin', 'miterLimit', 'lineWidth', 'font', 'textAlign', 'textBaseline', 'fillStyle', 'strokeStyle', 'imageSmoothingEnabled', 'imageSmoothingQuality'];
+function wlRender(c, t, i, yb, paint, pal) {
+  const TW = WL.TW; const ts = TT.ts; const k = ts * DPR * tileQ(); const pad = c.pad + 3 / k; const top = yb[0] - pad; const ch = clamp(Math.ceil((yb[1] + pad - top) * k), 1, 4096); const sw = TW * k;
+  if (!t) t = { c: WL.pool.pop() || document.createElement('canvas') };
+  const cv = t.c; cv.width = Math.ceil(sw) + 2; cv.height = ch; const g = cv.getContext('2d', WL.soft ? { willReadFrequently: true } : undefined);
+  for (const key of WL_STATE) g[key] = ctx[key];
+  g.setTransform(k, 0, 0, k, 1 - i * TW * k, -top * k);
+  const saved = ctx; const part = WLPART; ctx = g; WLPART = 1; try { paint(); } finally { ctx = saved; WLPART = part; }
+  t.ts = ts; t.k = k; t.top = top; t.sw = sw; t.ver = c.ver; t.pal = pal; t.dpr = DPR; WL.renders++; return t;
+}
+function wlDraw(o, sig, P, paint) {
+  const bl = Backdrop.blend; if (!WL.on || WLPART !== 0 || !bl || P !== BIOME[bl.A].P || !(TT.ts > 0)) return false;
+  const art = Art.stats.loaded + Art.stats.scaled + Art.stats.failed; let c = o._wl;
+  if (!c || c.sig !== sig || c.art !== art || c.world !== world) {
+    const rec = wlRec(WL.TW); const saved = ctx; const part = WLPART; ctx = rec.ctx; WLPART = 1; try { paint(); } catch (e) { rec.bad = true; } finally { ctx = saved; WLPART = part; }
+    if (!c) c = o._wl = { tiles: new Map(), ver: 0 };
+    c.sig = sig; c.art = art; c.world = world; c.B = rec.B; c.pad = rec.pad; c.bad = rec.bad; c.ver++;
+  }
+  if (c.bad) return false;
+  WL.owners.add(o); c.used = WL.frame;
+  if (c.rest || (GPU.tight > WL.frame && !c.tiles.size)) return false; // (the memory cap, wlFrame: drawn directly while it is in view; nothing new is cached for ten seconds after the cap bit)
+  const TW = WL.TW; const i0 = Math.floor(WL.x0 / TW); const i1 = Math.floor(WL.x1 / TW);
+  for (const [i, yb] of c.B) {
+    if (i < i0 || i > i1) continue;
+    let t = c.tiles.get(i); const stale = t && (t.ts !== TT.ts || t.ver !== c.ver || t.pal !== bl.A || t.dpr !== DPR);
+    if (!t || (stale && WL.budget > 0)) { if (t) WL.budget--; t = wlRender(c, t, i, yb, paint, bl.A); c.tiles.set(i, t); }
+    // Chromium does not anti-alias an upright image's edges, so there two tiles abut exactly wherever they fall (checked).
+    // Other browsers may anti-alias them, and an anti-aliased edge between two tiles is a hairline seam: there
+    // (WL.snap) a tile's left and right edges are set on whole device pixels (the world transform is a scale and a
+    // shift), which stretches the tile by under a pixel. debug.snapTiles forces it either way (the tests look at both)
+    const xl = WL.a > 0 ? (Math.round(i * TW * WL.a + WL.e) - WL.e) / WL.a : i * TW; const xr = WL.a > 0 ? (Math.round((i + 1) * TW * WL.a + WL.e) - WL.e) / WL.a : (i + 1) * TW;
+    ctx.drawImage(t.c, 1, 0, t.sw, t.c.height, xl, t.top, xr - xl, t.c.height / t.k);
+  }
+  if (WL.budget > 0 && c.B.has(i1 + 1) && !c.tiles.has(i1 + 1)) { WL.budget--; c.tiles.set(i1 + 1, wlRender(c, null, i1 + 1, c.B.get(i1 + 1), paint, bl.A)); } // the tile about to scroll in, ahead of time (so the tiles of several things do not all fall due on the frame the view crosses a tile edge)
+  for (const [i, t] of c.tiles) if (i < i0 - 1 || i > i1 + 2) { c.tiles.delete(i); cvFree(t.c); if (WL.pool.length < 16) WL.pool.push(t.c); }
+  return true;
+}
+// once a frame: the frame's view and budget; the tiles of things that are no longer drawn go back to the pool
+function wlFree(c) { for (const t of c.tiles.values()) { cvFree(t.c); if (WL.pool.length < 16) WL.pool.push(t.c); } c.tiles.clear(); }
+function wlFrame(x0, x1) {
+  WL.frame++; WL.x0 = x0; WL.x1 = x1; WL.budget = 2;
+  const m = ctx.getTransform(); if (WL.snap && m.b === 0 && m.c === 0 && m.a > 0) { WL.a = m.a; WL.e = m.e; } else WL.a = 0; // the world's transform in device px (for the tiles' edges)
+  GPU.cap = DBG.gpuMemCap > 0 ? DBG.gpuMemCap : clamp(canvas.width * canvas.height * 12, 48e6, 192e6);
+  if (WL.frame % 30 !== 0) return;
+  for (const o of WL.owners) { const c = o._wl; if (c && WL.frame - c.used < 60) continue; if (c) { wlFree(c); o._wl = null; } WL.owners.delete(o); }
+  // the memory cap: the largest drawings first go back to direct drawing (for as long as they stay in view)
+  const M = gpuMem(); if (M.total <= GPU.cap) return;
+  const own = []; for (const o of WL.owners) { let n = 0; for (const t of o._wl.tiles.values()) n += cvBytes(t.c); own.push([n, o]); } own.sort((p, q) => q[0] - p[0]); let b = M.total;
+  for (const [n, o] of own) { if (b <= GPU.cap * 0.8 || n === 0) break; wlFree(o._wl); o._wl.rest = true; b -= n; GPU.capped++; }
+  GPU.tight = WL.frame + 600;
+}
+// (round 25) small drawings that only move, scale or fade (a pick-up's glow and icon, the shield bubble, a speed strip's
+// chevron) as sprites on a GPU canvas: drawn once per tile scale, centred on (0, 0) within +-hw, +-hh world px, then
+// blitted. Their curved strokes and little polygons each cost a path a frame otherwise
+const SPR = new Map();
+function sprite(key, hw, hh, paint) {
+  const k = TT.ts * DPR * tileQ(); let q = SPR.get(key);
+  if (!q || q.k !== k) {
+    const c = q ? q.c : document.createElement('canvas'); c.width = Math.ceil(2 * hw * k); c.height = Math.ceil(2 * hh * k); const g = c.getContext('2d');
+    for (const key2 of WL_STATE) g[key2] = ctx[key2]; g.setTransform(k, 0, 0, k, hw * k, hh * k);
+    const saved = ctx; ctx = g; try { paint(g); } finally { ctx = saved; }
+    q = { c, k, hw, hh }; SPR.set(key, q);
+  }
+  return q;
+}
+function drawSprite(q, x, y, sc) { ctx.drawImage(q.c, x - q.hw * sc, y - q.hh * sc, 2 * q.hw * sc, 2 * q.hh * sc); }
 // small marks on the snow so the ground visibly moves at speed
 function drawSurfaceMarks(P, x0, x1, s) {
   const w = world; const step = 38; const i0 = Math.floor(x0 / step); const i1 = Math.ceil(x1 / step);
@@ -174,12 +451,27 @@ function fitObstacle(k) { // a hazard built before its drawing had loaded: its w
 const LIGHT_OBS = new Set(['iceblock', 'crystal', 'stump']); // (round 21) light drawings: a dark outline all round instead of the bright rim
 function drawObstacle(k, gy, P, t) {
   if (k.smashed) return; if (k.psrc) fitObstacle(k);
+  // (round 25) on a GPU canvas: the whole drawing (contact shadow, rim and outline, the shape with its resting glow)
+  // from a cached tile, and while the glow pulses a second tile (the shape with the glow at full strength) faded over
+  // it by the pulse. The outline's filters and the glow's blur are then made once per obstacle, not 4-5 times a frame
+  if (WL.on && WLPART === 0 && !HIDE.kind && !HIDE.noGlow && !SKIP.has('rim') && ctx.filter !== undefined && propImg(k.kind, k.x, k.h, k.seed)) {
+    const o0 = k.wl0 || (k.wl0 = {}); const sig = k.w + '|' + k.h;
+    if (wlDraw(o0, sig, P, () => drawObstacleFull(k, gy, P, t, 0))) {
+      const v = R ? Math.max(300, Math.hypot(R.vx, R.vy)) : 500; const dx = R ? k.x - k.w / 2 - R.x : 1e9; const pulse = dx > -40 && dx < v * 1.4 ? 0.5 + 0.5 * Math.sin(t * 9) : 0;
+      if (pulse > 0.02) { ctx.globalAlpha = pulse; wlDraw(k.wl1 || (k.wl1 = {}), sig, P, () => drawObstacleFull(k, gy, P, t, 1)); ctx.globalAlpha = 1; }
+      return;
+    }
+  }
+  drawObstacleFull(k, gy, P, t, -1);
+}
+// glow: -1 as it is now (the direct drawing); 0 everything with the resting glow; 1 only the shape with the full glow
+function drawObstacleFull(k, gy, P, t, glow) {
   // (round 21) the shared danger language: a soft contact shadow, a bright rim on the side the rider comes from and a dark
   // outline on the others (the drawing re-drawn brightened / darkened, offset ~2 px, at least ~1.2 screen px on a phone, behind itself), the red rim glow
-  const lt = LIGHT_OBS.has(k.kind); ctx.fillStyle = lt ? 'rgba(16,12,30,0.5)' : 'rgba(16,12,30,0.30)'; ctx.beginPath(); ctx.ellipse(k.x, gy + 4, k.w * (lt ? 0.66 : 0.58), lt ? 8 : 6, 0, 0, TAU); ctx.fill(); // light drawings: a darker contact shadow (white on snow)
+  if (glow !== 1) { const lt = LIGHT_OBS.has(k.kind); ctx.fillStyle = lt ? 'rgba(16,12,30,0.5)' : 'rgba(16,12,30,0.30)'; ctx.beginPath(); ctx.ellipse(k.x, gy + 4, k.w * (lt ? 0.66 : 0.58), lt ? 8 : 6, 0, 0, TAU); ctx.fill(); } // light drawings: a darker contact shadow (white on snow)
   if (HIDE.kind === k.kind) return; // (the contrast check: the shadow belongs to the snow, the rest is the hazard)
-  if (ctx.filter !== undefined && !SKIP.has('rim')) { const nat = NATURAL.has(k.kind); const cs = (cam && cam.s) || 1; const o = LIGHT_OBS.has(k.kind) ? Math.max(2.6, 2.6 / cs) : Math.max(1.6, 1.2 / cs); /* light drawings: a heavier dark outline (~2.6 screen px) */ ctx.save(); for (const [dx, dy, f] of (LIGHT_OBS.has(k.kind) ? [[o, 0], [0, -o], [-o, 0], [0, o * 0.6]].map((q) => q.concat('brightness(0.22) saturate(1.6)')) : k.kind === 'lavarock' ? [[o, 0], [0, -o], [-o, 0]].map((q) => q.concat('brightness(0) invert(0.7) sepia(1) saturate(12) hue-rotate(-30deg)')) /* a dark rock on a dark coast: a glowing ember outline */ : [[o, 0, 'brightness(0.22) saturate(1.6)'], [0, -o, 'brightness(0.22) saturate(1.6)'], [-o * 1.25, 0, 'brightness(2.4) saturate(0.4)']])) { ctx.filter = f; ctx.save(); ctx.translate(dx, dy); if (nat) { ctx.translate(k.x, gy + NATURAL_SINK); ctx.rotate(Math.atan(world.slope(k.x))); ctx.translate(-k.x, -gy); } drawObstacleShape(k, gy, P, t); ctx.restore(); } ctx.restore(); ctx.filter = 'none'; }
-  dangerOn(k.x - k.w / 2, t);
+  if (glow !== 1 && ctx.filter !== undefined && !SKIP.has('rim')) { const nat = NATURAL.has(k.kind); const cs = (cam && cam.s) || 1; const o = LIGHT_OBS.has(k.kind) ? Math.max(2.6, 2.6 / cs) : Math.max(1.6, 1.2 / cs); /* light drawings: a heavier dark outline (~2.6 screen px) */ ctx.save(); for (const [dx, dy, f] of (LIGHT_OBS.has(k.kind) ? [[o, 0], [0, -o], [-o, 0], [0, o * 0.6]].map((q) => q.concat('brightness(0.22) saturate(1.6)')) : k.kind === 'lavarock' ? [[o, 0], [0, -o], [-o, 0]].map((q) => q.concat('brightness(0) invert(0.7) sepia(1) saturate(12) hue-rotate(-30deg)')) /* a dark rock on a dark coast: a glowing ember outline */ : [[o, 0, 'brightness(0.22) saturate(1.6)'], [0, -o, 'brightness(0.22) saturate(1.6)'], [-o * 1.25, 0, 'brightness(2.4) saturate(0.4)']])) { ctx.filter = f; ctx.save(); ctx.translate(dx, dy); if (nat) { ctx.translate(k.x, gy + NATURAL_SINK); ctx.rotate(Math.atan(world.slope(k.x))); ctx.translate(-k.x, -gy); } drawObstacleShape(k, gy, P, t); ctx.restore(); } ctx.restore(); ctx.filter = 'none'; }
+  if (glow < 0) dangerOn(k.x - k.w / 2, t); else if (!HIDE.noGlow) { ctx.shadowColor = `rgba(${DANGER},${0.85 + 0.15 * glow})`; ctx.shadowBlur = (5 + glow * 9) * tileQ(); ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; } // (a blur is in canvas pixels: scaled with the tile's resolution)
   if (NATURAL.has(k.kind)) { ctx.save(); ctx.translate(k.x, gy + NATURAL_SINK); ctx.rotate(Math.atan(world.slope(k.x))); ctx.translate(-k.x, -gy); drawObstacleShape(k, gy, P, t); ctx.restore(); }
   else drawObstacleShape(k, gy, P, t);
   dangerOff();
@@ -247,11 +539,14 @@ function polyline(p, dy) { ctx.beginPath(); for (let i = 0; i < p.pts.length; i+
 function rideStrip(p) { ctx.save(); ctx.strokeStyle = RIDE; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.globalAlpha = 0.95; polyline(p, -1.5); ctx.stroke(); ctx.restore(); }
 // furniture drawn from art stands on the snow: drawn before the terrain, so the snow band covers its foot
 function preTerrain(p) { const k = p.kind; return k === 'aurora' || k === 'railing' || k === 'balustrade' || k === 'bench' || (k === 'mosaic' && !!propSrc('wall', p.bx0)) || !!p.preTerrain; }
+const WL_PATHS = new Set(['slopeRail', 'bench', 'railing', 'balustrade', 'mosaic', 'gunwale', 'log', 'arch', 'rockbridge', 'deck', 'ledge']); // path kinds that never move or change
 function drawPath(p, P, t) {
+  if (SKIP.has('paths')) return;
+  if (WL_PATHS.has(p.kind) && wlDraw(p, p.ox, P, () => { drawPathShape(p, P, t); rideStrip(p); })) return;
   drawPathShape(p, P, t);
   if (p.kind === 'rope') { const on = R && R.att && R.att.p === p; ctx.save(); ctx.strokeStyle = RIDE; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i < p.pts.length; i++) { const q = p.pts[i]; const y = q.y - 2.5 + (on ? p.dip * Math.exp(-Math.pow((q.x - p.dipX) / (p.len * 0.28), 2)) : 0); if (i) ctx.lineTo(q.x, y); else ctx.moveTo(q.x, y); } ctx.stroke(); ctx.restore(); } // the orange strip follows the planks' give
   else if (p.kind !== 'loop' && p.kind !== 'aurora') rideStrip(p);
-  else if (p.kind === 'aurora') { ctx.save(); ctx.globalAlpha = 0.8; rideStrip(p); ctx.restore(); }
+  else if (p.kind === 'aurora') { ctx.save(); ctx.globalAlpha = 0.8; if (!wlDraw(p.wlR || (p.wlR = {}), 0, P, () => rideStrip(p))) rideStrip(p); ctx.restore(); }
 }
 function drawPathShape(p, P, t) {
   const w = world; const a = p.pts[0]; const b = p.pts[p.pts.length - 1];
@@ -345,6 +640,16 @@ function drawPathShape(p, P, t) {
     }
     case 'aurora': {
       ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+      // (round 25) on a GPU canvas: the two still lines from cached tiles (drawn into them once, added to the picture as
+      // before), the wide wavering glow as one butt-capped line per segment (they abut; added light sums to the same
+      // across a joint), a half disc at each end for the round caps
+      const still = () => { ctx.lineCap = 'round'; for (let pass = 1; pass < 3; pass++) { ctx.strokeStyle = pass === 1 ? 'rgba(150,120,255,0.35)' : 'rgba(220,255,240,0.9)'; ctx.lineWidth = [26, 12, 3][pass]; ctx.beginPath(); for (let i = 0; i < p.pts.length; i++) { const q = p.pts[i]; if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); } ctx.stroke(); } };
+      if (wlDraw(p.wlS || (p.wlS = {}), 0, P, () => { ctx.globalCompositeOperation = 'lighter'; still(); })) {
+        ctx.strokeStyle = 'rgba(90,255,190,0.18)'; ctx.lineWidth = 26; ctx.lineCap = 'butt'; const n = p.pts.length; const yy = (i) => p.pts[i].y + Math.sin(t * 2 + i * 0.2) * 3;
+        for (let i = 1; i < n; i++) { let xa = p.pts[i - 1].x; let ya = yy(i - 1); let xb = p.pts[i].x; let yb = yy(i); if (xb < WL.x0 - 40 || xa > WL.x1 + 40) continue; ctx.beginPath(); ctx.moveTo(xa, ya); ctx.lineTo(xb, yb); ctx.stroke();
+          if (i === 1 || i === n - 1) { const an = Math.atan2(yb - ya, xb - xa); ctx.fillStyle = 'rgba(90,255,190,0.18)'; if (i === 1) { ctx.beginPath(); ctx.arc(xa, ya, 13, an + Math.PI / 2, an + Math.PI * 1.5); ctx.closePath(); ctx.fill(); } if (i === n - 1) { ctx.beginPath(); ctx.arc(xb, yb, 13, an - Math.PI / 2, an + Math.PI / 2); ctx.closePath(); ctx.fill(); } } } // the round ends: two half discs
+        ctx.restore(); break;
+      }
       for (let pass = 0; pass < 3; pass++) { ctx.strokeStyle = pass === 0 ? 'rgba(90,255,190,0.18)' : pass === 1 ? 'rgba(150,120,255,0.35)' : 'rgba(220,255,240,0.9)'; ctx.lineWidth = [26, 12, 3][pass]; ctx.beginPath(); for (let i = 0; i < p.pts.length; i++) { const q = p.pts[i]; const y = q.y + (pass === 0 ? Math.sin(t * 2 + i * 0.2) * 3 : 0); if (i) ctx.lineTo(q.x, y); else ctx.moveTo(q.x, y); } ctx.stroke(); }
       ctx.restore(); break;
     }
@@ -353,10 +658,15 @@ function drawPathShape(p, P, t) {
 }
 function drawLoop(p, P, t) {
   const n = p.pts.length; const ice = rgbStr(mixRgb(P.snowTop, [200, 240, 255], 0.35)); const body = rgbStr(mixRgb(P.mid, P.deep, 0.35));
-  ctx.strokeStyle = body; ctx.lineWidth = 12;
-  const cx = p.xe + p.drift * 0.5; ctx.beginPath(); ctx.moveTo(cx - p.R * 0.7, p.ye - p.R * 0.3); ctx.lineTo(cx - p.R * 0.95, p.ye + 4); ctx.moveTo(cx + p.R * 0.7, p.ye - p.R * 0.3); ctx.lineTo(cx + p.R * 0.95, p.ye + 4); ctx.stroke();
-  ribbon(p, 0, n - 1, 11, 26, ice, body);
-  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = rgbStr(P.accent, 0.4 + 0.2 * Math.sin(t * 3)); ctx.lineWidth = 3; ctx.beginPath(); for (let i = 0; i < n; i += 2) { const q = p.pts[i]; if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); } ctx.stroke(); ctx.restore();
+  // (round 25) the legs and the ribbon never change, the glowing line only in strength: on a GPU canvas both come from
+  // cached tiles (the line drawn once at full strength and blitted at the moment's strength, still added to the picture)
+  const frame = () => { ctx.strokeStyle = body; ctx.lineWidth = 12;
+    const cx = p.xe + p.drift * 0.5; ctx.beginPath(); ctx.moveTo(cx - p.R * 0.7, p.ye - p.R * 0.3); ctx.lineTo(cx - p.R * 0.95, p.ye + 4); ctx.moveTo(cx + p.R * 0.7, p.ye - p.R * 0.3); ctx.lineTo(cx + p.R * 0.95, p.ye + 4); ctx.stroke();
+    ribbon(p, 0, n - 1, 11, 26, ice, body); };
+  const line = (a) => { ctx.strokeStyle = rgbStr(P.accent, a); ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; /* as the ribbon leaves them */ ctx.beginPath(); for (let i = 0; i < n; i += 2) { const q = p.pts[i]; if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); } ctx.stroke(); };
+  const glowA = 0.4 + 0.2 * Math.sin(t * 3);
+  if (!wlDraw(p, p.ox + '|' + p.drift, P, frame)) frame();
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = glowA; if (!wlDraw(p.wlG || (p.wlG = {}), p.ox + '|' + p.drift, P, () => line(1))) { ctx.globalAlpha = 1; line(glowA); } ctx.restore();
   p.at(p.topS, TMP); const rx = TMP.x + TMP.ty * 30; const ry = TMP.y - TMP.tx * 30;
   const done = R && R.att && R.att.p === p && R.att.tapped; const pulse = 1 + 0.08 * Math.sin(t * 8);
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -589,9 +899,12 @@ function drawHearts(t, x0, x1, s) {
     prev = { x, y, g: h.g, taken: h.taken }; if (!h.taken) show.push(x, y);
   }
   if (dots.length) { // the dotted line that leads the eye from heart to heart
-    ctx.fillStyle = 'rgba(255,214,120,0.85)'; ctx.beginPath();
-    for (let i = 0; i < dots.length; i += 4) for (let k = 1; k <= 3; k++) { const f = k / 4; const px = lerp(dots[i], dots[i + 2], f); const py = lerp(dots[i + 1], dots[i + 3], f); const rr = 1.8 + (k === 2 ? 0.6 : 0); ctx.moveTo(px + rr, py); ctx.arc(px, py, rr, 0, TAU); }
-    ctx.fill();
+    if (GPU.on) { ctx.fillStyle = 'rgba(255,214,120,0.85)'; /* (round 25) one circle each, see drawParticlesGpu */ for (let i = 0; i < dots.length; i += 4) for (let k = 1; k <= 3; k++) { const f = k / 4; const px = lerp(dots[i], dots[i + 2], f); const py = lerp(dots[i + 1], dots[i + 3], f); const rr = 1.8 + (k === 2 ? 0.6 : 0); ctx.beginPath(); ctx.arc(px, py, rr, 0, TAU); ctx.fill(); } }
+    else {
+      ctx.fillStyle = 'rgba(255,214,120,0.85)'; ctx.beginPath();
+      for (let i = 0; i < dots.length; i += 4) for (let k = 1; k <= 3; k++) { const f = k / 4; const px = lerp(dots[i], dots[i + 2], f); const py = lerp(dots[i + 1], dots[i + 3], f); const rr = 1.8 + (k === 2 ? 0.6 : 0); ctx.moveTo(px + rr, py); ctx.arc(px, py, rr, 0, TAU); }
+      ctx.fill();
+    }
   }
   for (let i = 0; i < show.length; i += 2) ctx.drawImage(spr, show[i] - 32, show[i + 1] - 32, 64, 64);
 }
@@ -609,6 +922,10 @@ function drawUpgradeIcon(g, kind, x, y, r, t) {
 function starPath(c, x, y, r) { c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5; const rr = i % 2 ? r * 0.45 : r; c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } c.closePath(); }
 function drawItem(it, t) {
   const y = it.y + Math.sin(t * 3 + it.x) * 4; const U = UPGRADES[it.kind];
+  if (GPU.on) { // the glow and the icon as sprites (the icon pulses: drawn scaled)
+    drawSprite(sprite('glow:' + it.kind, 48, 48, (g) => { const gl = g.createRadialGradient(0, 0, 4, 0, 0, 46); gl.addColorStop(0, rgbStr(hexRgb(U.col), 0.7)); gl.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gl; g.beginPath(); g.arc(0, 0, 46, 0, TAU); g.fill(); }), it.x, y, 1);
+    drawSprite(sprite('icon:' + it.kind, 24, 24, (g) => drawUpgradeIcon(g, it.kind, 0, 0, 19, 0)), it.x, y, 1 + 0.06 * Math.sin(t * 6)); return;
+  }
   const gl = ctx.createRadialGradient(it.x, y, 4, it.x, y, 46); gl.addColorStop(0, rgbStr(hexRgb(U.col), 0.7)); gl.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(it.x, y, 46, 0, TAU); ctx.fill();
   drawUpgradeIcon(ctx, it.kind, it.x, y, 19 * (1 + 0.06 * Math.sin(t * 6)), t);
@@ -680,9 +997,19 @@ function drawRider(r, alpha, t) {
   if (SKIP.has('rider')) return; // (debug) the reference pictures leave the rider out
   const P = r.scarf;
   // board trail while tricking
-  for (let i = 0; i < r.trail.length; i++) { const q = r.trail[i]; ctx.strokeStyle = rgbStr(hexRgb(r.look.board), q.life / 0.35 * 0.35); ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(q.x1, q.y1); ctx.lineTo(q.x2, q.y2); ctx.stroke(); }
-  ctx.strokeStyle = r.look.scarf; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  for (let i = 1; i < P.length; i++) { ctx.lineWidth = lerp(6.5, 3, i / P.length); ctx.beginPath(); ctx.moveTo(P[i - 1].x, P[i - 1].y); ctx.lineTo(P[i].x, P[i].y); ctx.stroke(); }
+  // (round 25) on a GPU canvas round-capped segments are drawn as a butt-capped line plus a circle at each end (the same shape in an opaque
+  // colour): lines and circles are ready-made shapes for a GPU canvas, a round-capped stroke is a path with a mask
+  if (GPU.on) {
+    for (let i = 0; i < r.trail.length; i++) { const q = r.trail[i]; ctx.strokeStyle = rgbStr(hexRgb(r.look.board), q.life / 0.35 * 0.35); ctx.lineWidth = 3; ctx.lineCap = 'butt'; const dx = q.x2 - q.x1; const dy = q.y2 - q.y1; const e = 1.17 / Math.max(1e-3, Math.hypot(dx, dy)); ctx.beginPath(); ctx.moveTo(q.x1 - dx * e, q.y1 - dy * e); ctx.lineTo(q.x2 + dx * e, q.y2 + dy * e); ctx.stroke(); } // (translucent: lengthened by what the caps added instead)
+    ctx.strokeStyle = r.look.scarf; ctx.fillStyle = r.look.scarf; ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+    for (let i = 1; i < P.length; i++) { ctx.lineWidth = lerp(6.5, 3, i / P.length); ctx.beginPath(); ctx.moveTo(P[i - 1].x, P[i - 1].y); ctx.lineTo(P[i].x, P[i].y); ctx.stroke(); }
+    for (let i = 1; i < P.length; i++) { const lw = lerp(6.5, 3, i / P.length); ctx.beginPath(); ctx.arc(P[i - 1].x, P[i - 1].y, lw / 2, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(P[i].x, P[i].y, lw / 2, 0, TAU); ctx.fill(); } // (all the lines, then all the circles: shapes of one kind in a row go to the graphics card as one batch)
+    ctx.lineCap = 'round';
+  } else {
+    for (let i = 0; i < r.trail.length; i++) { const q = r.trail[i]; ctx.strokeStyle = rgbStr(hexRgb(r.look.board), q.life / 0.35 * 0.35); ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(q.x1, q.y1); ctx.lineTo(q.x2, q.y2); ctx.stroke(); }
+    ctx.strokeStyle = r.look.scarf; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (let i = 1; i < P.length; i++) { ctx.lineWidth = lerp(6.5, 3, i / P.length); ctx.beginPath(); ctx.moveTo(P[i - 1].x, P[i - 1].y); ctx.lineTo(P[i].x, P[i].y); ctx.stroke(); }
+  }
   const x = lerp(r.px, r.x, alpha); const y = lerp(r.py, r.y, alpha); const a = r.pang + wrapAng(r.ang - r.pang) * alpha;
   const sid = spriteRiderId(); if (sid) Sprites.want(sid); const spr = sid && Sprites.ready(sid); const wait = !spr && spriteLoading(sid);
   if (r.crashed && wait) return;
@@ -713,9 +1040,14 @@ function drawRider(r, alpha, t) {
     ctx.rotate(r.sA - a);
     drawRiderSprite(sid, r, t);
   } else if (!wait) drawRiderBody(ctx, look, pose); // the code-drawn body only when the sprite cannot be loaded (never while it is still loading)
-  if (up === 'shield') { const rem = r.up.t; const fl = rem < 1.2 ? 0.5 + 0.5 * Math.sin(t * 22) : 1; const pu = 1 + 0.04 * Math.sin(t * 6); ctx.save(); ctx.globalAlpha = fl; ctx.fillStyle = 'rgba(127,216,255,0.16)'; ctx.strokeStyle = 'rgba(232,250,255,0.85)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(6, -34, 44 * pu, 52 * pu, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = 'rgba(127,216,255,0.9)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(6, -34, 44 * pu, 52 * pu, 0, -1.15, 1.15); ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(6, -34, 36 * pu, 44 * pu, 0, -0.9, -0.2); ctx.stroke(); ctx.restore(); } // a translucent bubble with a bright front arc (the side that meets the obstacles); it flickers in its last second
+  if (up === 'shield' && GPU.on) { const rem = r.up.t; const fl = rem < 1.2 ? 0.5 + 0.5 * Math.sin(t * 22) : 1; const pu = 1 + 0.04 * Math.sin(t * 6); ctx.save(); ctx.globalAlpha = fl; // the bubble as a sprite, scaled by its pulse
+    drawSprite(sprite('shield', 52, 60, (g) => { g.fillStyle = 'rgba(127,216,255,0.16)'; g.beginPath(); g.ellipse(0, 0, 44, 52, 0, 0, TAU); g.fill(); g.strokeStyle = 'rgba(127,216,255,0.9)'; g.lineWidth = 4; g.beginPath(); g.ellipse(0, 0, 44, 52, 0, -1.15, 1.15); g.stroke(); g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 2; g.beginPath(); g.ellipse(0, 0, 36, 44, 0, -0.9, -0.2); g.stroke(); }), 6, -34, pu); ctx.restore(); }
+  else if (up === 'shield') { const rem = r.up.t; const fl = rem < 1.2 ? 0.5 + 0.5 * Math.sin(t * 22) : 1; const pu = 1 + 0.04 * Math.sin(t * 6); ctx.save(); ctx.globalAlpha = fl; ctx.fillStyle = 'rgba(127,216,255,0.16)'; ctx.strokeStyle = 'rgba(232,250,255,0.85)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(6, -34, 44 * pu, 52 * pu, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = 'rgba(127,216,255,0.9)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(6, -34, 44 * pu, 52 * pu, 0, -1.15, 1.15); ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(6, -34, 36 * pu, 44 * pu, 0, -0.9, -0.2); ctx.stroke(); ctx.restore(); } // a translucent bubble with a bright front arc (the side that meets the obstacles); it flickers in its last second
   ctx.restore();
-  if (up === 'magnet') { ctx.strokeStyle = `rgba(255,107,107,${0.35 + 0.3 * Math.sin(t * 10)})`; ctx.lineWidth = 2.5; ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.arc(x, y - 34, 60 + Math.sin(t * 5) * 4, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
+  if (up === 'magnet') { ctx.strokeStyle = `rgba(255,107,107,${0.35 + 0.3 * Math.sin(t * 10)})`; ctx.lineWidth = 2.5; const rr = 60 + Math.sin(t * 5) * 4;
+    if (GPU.on) { // (round 25) the dashed ring as its dashes, each a plain butt-capped line (5 px on, 7 px off round the circle, from the same start): one dashed circle cost the emulated GPU more than the rest of the frame
+      ctx.lineCap = 'butt'; const C = TAU * rr; for (let d = 0; d < C; d += 12) { const a0 = d / rr; const a1 = Math.min(d + 5, C) / rr; ctx.beginPath(); ctx.moveTo(x + rr * Math.cos(a0), y - 34 + rr * Math.sin(a0)); ctx.lineTo(x + rr * Math.cos(a1), y - 34 + rr * Math.sin(a1)); ctx.stroke(); } ctx.lineCap = 'round';
+    } else { ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.arc(x, y - 34, rr, 0, TAU); ctx.stroke(); ctx.setLineDash([]); } }
 }
 /* ---------------- the world pass ---------------- */
 // a world x for text of world width w centred there, moved so the whole text stays on screen
@@ -727,6 +1059,10 @@ function drawWorld(P, alpha, t) {
   ctx.save();
   ctx.translate(W / 2 + sx, H / 2 + sy); ctx.scale(s, s); ctx.translate(-cx, -cy);
   const x0 = cx - W / 2 / s - 40; const x1 = cx + W / 2 / s + 40; const yBot = cy + H / 2 / s + 60; const top = cy - H / 2 / s - 60;
+  TXT.frame++;
+  if (GPU.on) { // the tiles' scale follows the zoom in steps of 12 %: nothing in a tile but the 3 px snow line depends on the zoom it was made at (the deep band's depth, 150 screen px, is applied when the tiles are drawn)
+    if (TT.world !== w || TT.dpr !== DPR) { ttClear(); TT.world = w; TT.dpr = DPR; TT.ts = 0; }
+    if (!(s <= TT.ts * 1.12 && s >= TT.ts / 1.12)) TT.ts = s; wlFrame(x0, x1); }
   drawCeiling(P, x0, x1, top);
   if (!SKIP.has('decor')) for (let i = 0; i < w.decor.length; i++) { const d = w.decor[i]; if ((d.x1 || d.x) < x0 - 300 || d.x > x1 + 300) continue; drawDecor(d, P, t); }
   for (let i = 0; i < w.structs.length; i++) { const st = w.structs[i]; if (st.x1 < x0 - 200 || st.x0 > x1 + 200) continue; drawStruct(st, P, t); } // (round 18) behind the terrain: their feet stand in the snow
@@ -734,26 +1070,18 @@ function drawWorld(P, alpha, t) {
   for (let i = 0; i < w.gaps.length; i++) { const g = w.gaps[i]; if (g.x1 < x0 || g.x0 > x1) continue; drawGapFill(g, P, yBot, t); } // (round 17) nothing else is drawn in a hole: the stream stones and the drifting floe are gone
   // natural hazards go behind the snow edge: drawn before the terrain so the snow lip covers their base
   for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (!NATURAL.has(k.kind) || k.x < x0 - 60 || k.x > x1 + 60) continue; drawObstacle(k, w.ry(k.x), P, t); }
-  // terrain, split by gaps (thin ice drawn as ice)
-  const stepX = 11 / s; let pts = []; let style = null; // the Hermite slope is smooth: ~11 screen px per segment
-  let runFrom = null; const flush = (to) => { if (pts.length && !SKIP.has('terrain')) drawTerrainRun(pts, P, yBot, s, style, runFrom, to || null); pts = []; runFrom = null; };
-  for (let x = x0; x <= x1 + stepX; x += stepX) {
-    const gp = w.gapAt(x); const st = null; // snow bridges are drawn separately over their gorge
-    if (gp && gp.kind === 'kick') { if (!gp.drawnPts) { const n = Math.max(4, Math.ceil((gp.x1 - gp.x0) / 3)); for (let k = 0; k <= n; k++) { const xx = lerp(gp.x0, gp.x1, k / n); pts.push([xx, w.ry(xx)]); } } x = gp.x1 - stepX + 0.01; continue; } // a drop: one unbroken hillside, sampled finely so the lip stays round
-    if (gp && !st) { if (pts.length) { pts.push([gp.x0, w.ry(gp.x0)]); flush(gp); } x = gp.x1 - stepX + 0.01; continue; }
-    if (st !== style && pts.length) { pts.push([x, w.ry(x)]); const keep = pts[pts.length - 1]; flush(); pts = [keep]; }
-    style = st;
-    if (!pts.length) { const gPrev = w.gaps.find((q) => q.kind !== 'kick' && Math.abs(q.x1 - x) <= stepX); if (gPrev) { pts.push([gPrev.x1, w.ry(gPrev.x1)]); runFrom = gPrev; } }
-    pts.push([x, w.ry(x)]);
+  // terrain, split by the holes: cached tiles on a GPU canvas, plain fills in software (round 25, see GPU)
+  if (!SKIP.has('terrain')) {
+    if (!(GPU.on && !TT.off && P === Backdrop.P && Backdrop.blend && drawTerrainTiles(x0, x1, yBot, s))) terrainRuns(x0, x1, 11 / s, (pts, gL, gR) => drawTerrainRun(pts, P, yBot, s, null, gL, gR)); // the Hermite slope is smooth: ~11 screen px per segment
   }
-  flush();
   if (DBG.ghostLine) for (const g of w.gaps) if (g.kind === 'kick' && g.x1 > x0 && g.x0 < x1) { ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(g.x0 - 1 / cam.s, g.lipY, 2 / cam.s, 3000); } // the visual test's sensitivity check for its vertical-line check (2 screen px wide at any zoom, round 19)
-  for (let i = 0; i < w.decor.length; i++) { const d = w.decor[i]; if ((d.kind === 'terrace' || d.kind === 'plaza' || d.kind === 'stairs' || d.kind === 'harbourIce' || d.kind === 'basaltFloor') && d.x1 > x0 - 50 && d.x < x1 + 50) drawStructure(d, P, t); }
+  for (let i = 0; i < w.decor.length; i++) { const d = w.decor[i]; if ((d.kind === 'terrace' || d.kind === 'plaza' || d.kind === 'stairs' || d.kind === 'harbourIce' || d.kind === 'basaltFloor') && d.x1 > x0 - 50 && d.x < x1 + 50) { if (d.kind === 'plaza' || !wlDraw(d, 0, P, () => drawStructure(d, P, t))) drawStructure(d, P, t); } }
   for (const g of w.gaps) { if (g.kind === 'thinice' && !g.broken && g.x1 > x0 && g.x0 < x1) drawSnowBridge(g, P); }
   for (const q of w.ramps) if (q.x1 > x0 - 200 && q.x0 < x1 + 200) drawRamp(q, P, t); // (round 19) the huge ramp's poles, banners and lines stand on the snow
   drawConnectorFX(P, x0, x1, top, yBot);
   for (let i = 0; i < w.boosts.length; i++) {
     const b = w.boosts[i]; if (b.x1 < x0 || b.x0 > x1) continue;
+    if (GPU.on) { const q = sprite('chevron', 14, 9, (g) => { g.fillStyle = 'rgb(255,170,60)'; g.beginPath(); g.moveTo(-13, -8); g.lineTo(3, -8); g.lineTo(13, 0); g.lineTo(3, 8); g.lineTo(-13, 8); g.lineTo(-3, 0); g.closePath(); g.fill(); }); for (let x = b.x0; x < b.x1; x += 42) { if (x < x0 - 30 || x > x1) continue; ctx.globalAlpha = 0.45 + 0.45 * Math.sin(t * 10 - x * 0.05); drawSprite(q, x + 13, w.ry(x) + 5, 1); } ctx.globalAlpha = 1; continue; } // (round 25) one chevron sprite, faded per place
     for (let x = b.x0; x < b.x1; x += 42) { const y = w.ry(x); const a = 0.45 + 0.45 * Math.sin(t * 10 - x * 0.05); ctx.fillStyle = `rgba(255,170,60,${a})`; ctx.beginPath(); ctx.moveTo(x, y - 3); ctx.lineTo(x + 16, y - 3); ctx.lineTo(x + 26, y + 5); ctx.lineTo(x + 16, y + 13); ctx.lineTo(x, y + 13); ctx.lineTo(x + 10, y + 5); ctx.closePath(); ctx.fill(); }
   }
   for (const q of w.pads) { if (q.x1 < x0 || q.x0 > x1) continue; drawPad(q, P, t); }
@@ -783,6 +1111,7 @@ function drawWorld(P, alpha, t) {
       const ph = W <= 600; const sL = W / 2 + (px - tw / 2 - cx) * s; const sR = sL + tw * s; const sY = H / 2 + (py - cy) * s; const half = fs * p.size * s * 0.6;
       const floor = sL < 250 ? (ph ? 150 : 118) : sR > W - (ph ? 170 : 290) ? (ph ? 116 : 84) : 0; if (sY - half < floor) py += (floor - (sY - half)) / s; }
     // (round 24) calm: snow type with a thin soft ink edge (the popup's own colour is kept only as a hint of tint)
+    if (GPU.on) { drawTextSprite(p.text, (W / 2 + sx + (px - cx) * s) * DPR, (H / 2 + sy + (py - cy) * s) * DPR, Math.round(fs * p.size) * s * DPR, 1.5 * DPR, a, false); continue; }
     ctx.globalAlpha = a; ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(p.text, px, py); softShadow(false);
     ctx.fillStyle = UI_SNOW; ctx.fillText(p.text, px, py); ctx.globalAlpha = 1;
   }
@@ -791,7 +1120,8 @@ function drawWorld(P, alpha, t) {
     const pulse = 1; // (round 24) no pulse
     ctx.font = `500 ${Math.round(fs * 0.85 * pulse)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`;
     const tx = inView(r.x, ctx.measureText(txt).width, cx, s); const ty = r.y - 165 / Math.max(0.8, s); // (round 17) above the popups, below the callout
-    ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(txt, tx, ty); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(txt, tx, ty);
+    if (GPU.on) drawTextSprite(txt, (W / 2 + sx + (tx - cx) * s) * DPR, (H / 2 + sy + (ty - cy) * s) * DPR, Math.round(fs * 0.85 * pulse) * s * DPR, 1.5 * DPR, 1, false);
+    else { ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(txt, tx, ty); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(txt, tx, ty); }
     ctx.fillStyle = UI_SCARF; ctx.fillRect(tx - 12 / s, ty + fs * 0.55, 24 / s, 2 / s); // the scarf hairline under the running chain
   }
   ctx.restore();
@@ -804,6 +1134,7 @@ function drawWorld(P, alpha, t) {
     ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
     const tw = (ctx.font = `500 ${Math.round(size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`, ctx.measureText(c.text).width); let tx = clamp(clamp(rx + W * 0.12, W * 0.3, W * 0.72), tw / 2 + 10, W - tw / 2 - 10); if (ry2 < 130 && W > H) tx = Math.min(W - tw / 2 - 10, Math.max(tx, 236 + tw / 2)); // (round 18) high up: clear of the score block on the left
     ctx.font = `500 ${Math.round(size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; ctx.lineWidth = 1.75; ctx.strokeStyle = 'rgba(31,33,64,0.75)';
+    if (GPU.on) { drawTextSprite(c.text, tx * DPR, ry2 * DPR, Math.round(size) * DPR, 1.75 * DPR, a, true); drawTextSprite('+' + fmt(c.pts), tx * DPR, (ry2 + size * 0.95) * DPR, Math.round(size * 0.8) * DPR, 1.75 * DPR, a, true); ctx.restore(); return; }
     softShadow(true); ctx.strokeText(c.text, tx, ry2); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(c.text, tx, ry2);
     ctx.font = `500 ${Math.round(size * 0.8)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; softShadow(true); ctx.strokeText('+' + fmt(c.pts), tx, ry2 + size * 0.95); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText('+' + fmt(c.pts), tx, ry2 + size * 0.95);
     ctx.restore();
@@ -811,6 +1142,7 @@ function drawWorld(P, alpha, t) {
 }
 /* ---------------- weather and speed lines (screen space) ---------------- */
 function drawWeather(dt, P, speed, biomeId) {
+  if (GPU.on) { drawWeatherGpu(dt, P, speed, biomeId); return; }
   const sp = clamp((speed - 600) / 800 + (R && R.tuck && !R.crashed ? 0.3 : 0), 0, 1); /* the tuck shows as stronger speed lines */ const vx = -(120 + speed * 0.9) * (cam.s || 1);
   const kind = biomeId === 'caverns' ? 'sparkle' : biomeId === 'volcanic' ? 'ember' : 'snow';
   ctx.lineCap = 'round';
@@ -838,6 +1170,42 @@ function drawWeather(dt, P, speed, biomeId) {
     }
     ctx.stroke();
   }
+}
+const WEATHER_LINES = [];
+function drawWeatherGpu(dt, P, speed, biomeId) {
+  const sp = clamp((speed - 600) / 800 + (R && R.tuck && !R.crashed ? 0.3 : 0), 0, 1); /* the tuck shows as stronger speed lines */ const vx = -(120 + speed * 0.9) * (cam.s || 1);
+  const kind = biomeId === 'caverns' ? 'sparkle' : biomeId === 'volcanic' ? 'ember' : 'snow';
+  // flakes in three depth buckets (one colour and width each). (round 25) On a GPU canvas every flake and streak is its
+  // own simple shape: a circle while it is a dot, a butt-capped line (lengthened by what the round caps added) once the
+  // speed draws it out. One stroke of many scattered round-capped lines (drawWeather) costs a GPU canvas a mask the
+  // size of the screen per bucket and frame
+  ctx.lineCap = 'butt';
+  const tw = kind === 'sparkle' ? 0.5 + 0.5 * Math.sin(performance.now() / 250) : 1; const lines = WEATHER_LINES; lines.length = 0;
+  for (let b = 0; b < 3; b++) {
+    const zc = 0.42 + b * 0.23; const a = (0.35 + zc * 0.5) * tw;
+    const col = kind === 'ember' ? `rgba(255,${130 + (zc * 80 | 0)},90,${a})` : kind === 'sparkle' ? `rgba(190,250,255,${a})` : `rgba(255,255,255,${a * 0.9})`;
+    const lw = (0.8 + zc * 1.5) * 1.4; ctx.fillStyle = col; const l0 = lines.length;
+    for (let i = b; i < flakes.length; i += 3) {
+      const f = flakes[i]; f.ph += dt;
+      const fvx = vx * f.z * 0.55 + Math.sin(f.ph * 0.8) * 10; const fvy = kind === 'ember' ? -20 - 30 * f.z : 18 + 40 * f.z;
+      f.x += fvx * dt; f.y += fvy * dt;
+      if (f.y > H + 4) { f.y = -4; f.x = Math.random() * W; } if (f.y < -6) { f.y = H + 4; f.x = Math.random() * W; }
+      if (f.x < -40) { f.x += W + 80; f.y = Math.random() * H; } if (f.x > W + 40) f.x -= W + 80;
+      const len = (0.003 + 0.03 * sp * sp) * f.z; const dx = fvx * len; const dy = fvy * len; const L = Math.hypot(dx, dy);
+      if (L < 1.5) { ctx.beginPath(); ctx.arc(f.x - dx / 2, f.y - dy / 2, lw / 2, 0, TAU); ctx.fill(); }
+      else { const e = 0.39 * lw / L; lines.push(f.x + dx * e, f.y + dy * e, f.x - dx * (1 + e), f.y - dy * (1 + e)); }
+    }
+    lines.push(col, lw, l0, NaN); // the bucket's lines are drawn after all the dots: shapes of one kind in a row go to the graphics card as one batch
+  }
+  for (let j = lines.length - 4; j >= 0; ) { const col = lines[j]; const lw = lines[j + 1]; const l0 = lines[j + 2]; ctx.strokeStyle = col; ctx.lineWidth = lw; for (let i = l0; i < j; i += 4) { ctx.beginPath(); ctx.moveTo(lines[i], lines[i + 1]); ctx.lineTo(lines[i + 2], lines[i + 3]); ctx.stroke(); } j = l0 - 4; }
+  if (sp > 0.03) { // wind streaks: stronger and longer with speed
+    ctx.strokeStyle = rgbStr(P.snowHi, 0.28 * sp); ctx.lineWidth = 1.2 + sp; const e = 0.39 * (1.2 + sp);
+    for (let i = 0; i < streaks.length; i++) {
+      const s2 = streaks[i]; s2.x += vx * 2.4 * s2.z * dt; if (s2.x < -500) { s2.x = W + Math.random() * 300; s2.y = Math.random() * H; }
+      const L = (90 + 380 * sp) * s2.l; ctx.beginPath(); ctx.moveTo(s2.x - e, s2.y + e * 0.08); ctx.lineTo(s2.x + L + e, s2.y - (L + e) * 0.08); ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'round'; // as the frame's last strokes always left it (the next frame's strokes that do not set a cap rely on it)
 }
 // debug.skip: comma-separated draw passes to leave out (frame-time profiling)
 const SKIP = new Set(String(DBG.skip || '').split(',').filter(Boolean));

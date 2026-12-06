@@ -3,6 +3,8 @@ const path = require('path');
 const { start } = require('./serve');
 const SHOTS = process.env.SHOTS || path.resolve(__dirname, '..', '.shots');
 function build() { if (process.env.NOBUILD) return; require('../scripts/build.js').build(); } // (round 22) NOBUILD=1: every suite uses game.js as it stands (two suites building at once collide on public/)
+// (round 25) GPUPATH=1: every suite runs the game's GPU drawing path (cached tiles and sprites) in the software browser:
+// not for timing, but the same checks then exercise that code
 async function openGame(browser, port, { debug = {}, viewport = { width: 1280, height: 720 }, init, nullClaude = true, touch = false, configPatch = '', dsf = 1, routes = [] } = {}) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: dsf, hasTouch: touch });
   if (nullClaude) await ctx.addInitScript(() => { window.claude = { use: async () => null }; });
@@ -10,7 +12,7 @@ async function openGame(browser, port, { debug = {}, viewport = { width: 1280, h
   if (init) await ctx.addInitScript(init);
   await ctx.route('**/config.js', async (route) => {
     const res = await route.fetch(); const body = await res.text();
-    await route.fulfill({ response: res, body: body + `\nwindow.GAME_CONFIG.debug = ${JSON.stringify(Object.assign({ adapt: false }, debug))};\n${configPatch}\n` });
+    await route.fulfill({ response: res, body: body + `\nwindow.GAME_CONFIG.debug = ${JSON.stringify(Object.assign({ adapt: false }, process.env.GPUPATH ? { gpuPath: true } : {}, debug))};\n${configPatch}\n` });
   });
   for (const [pat, fn] of routes) await ctx.route(pat, fn); // (round 21) tests can serve generated files (a placeholder artwork)
   const page = await ctx.newPage(); const errors = [];

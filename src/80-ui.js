@@ -456,6 +456,7 @@ function renderHelp() {
  * Main loop
  * ==================================================================== */
 let lastFrame = now(); let acc = 0; let clock = 0;
+let sheetDt = 0;
 function frame() {
   requestAnimationFrame(frame);
   const tNow = now(); let dt = (tNow - lastFrame) / 1000; lastFrame = tNow; const rawMs = dt * 1000; if (dt > 0.25) dt = 0.25; if (dt < 0) dt = 0;
@@ -465,7 +466,11 @@ function frame() {
   const running = !frozen && !still && App.screen !== 'pause' && !(App.screen === 'ride' && App.paused);
   if (running) { acc += dt * (Number(DBG.timeScale) > 0 ? clamp(Number(DBG.timeScale), 0.25, 8) : 1); let n = 0; while (acc >= STEP && n < 200) { if (Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt)) { acc = 0; break; } step(STEP); acc -= STEP; n++; } if (n >= 200) acc = 0; }
   shake = Math.max(0, shake - dt * 30);
-  render(running ? acc / STEP : 1, dt, clock);
+  // (round 25) behind the snow sheet (roster, charity, leaderboard: 97 % opaque) the demo is drawn 10 times a second
+  // instead of every frame; the title, the ride, pause and game over are drawn every frame
+  const sheet = App.screen === 'roster' || App.screen === 'charity' || App.screen === 'board';
+  sheetDt += dt; if (sheet && sheetDt < 0.095 && DBG.sheetFull !== true) return void (App.screen === 'roster' && drawPreview(clock));
+  render(running ? acc / STEP : 1, sheet ? sheetDt : dt, clock); sheetDt = 0;
   if (App.screen === 'ride') { updateHud(); hudUpgrade(false); hudTone(false); if (running && !demo && !document.hidden) adaptTick(rawMs); }
   if (App.screen === 'roster') drawPreview(clock);
 }
@@ -578,6 +583,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
       xs.forEach((a, i) => { const c = (a[0] + a[1]) / 2; if ((a[0] >= 0 && a[1] <= W) || (c > W * 0.3 && c < W * 0.7)) seen[i] = true; }); /* fully in view, or centred (a landmark wider than a phone screen) */ for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) { const o = Math.min(xs[i][1], xs[j][1]) - Math.max(xs[i][0], xs[j][0]); const vis = Math.max(xs[i][0], xs[j][0]) < W && Math.min(xs[i][1], xs[j][1]) > 0; if (vis) worst = Math.max(worst, o); } }
     return { worst: Math.round(worst), seen, layers: rs.map((q) => q.L.src) }; },
   adaptForce: (k) => { Adapt.on = false; Adapt.k = k; resize(); }, // test-only: a fixed resolution step
+  gpu: () => ({ on: GPU.on, tileScale: TT.ts, tiles: TT.tiles.size, tileRenders: TT.renders, layerOwners: WL.owners.size, layerRenders: WL.renders, textSprites: TXT.m.size, mem: gpuMem() }), // (round 25) the GPU drawing path's caches (tests/gpuperf.js)
   adapt: () => ({ on: Adapt.on, k: Adapt.k, done: Adapt.done, log: Adapt.log, dpr: DPR, w: stage.width, h: stage.height }), // the adaptive resolution's state
   popupScreen: (text, sx, sy, size) => { popups.push({ text, x: cam.x + (sx - W / 2) / cam.s, y: cam.y + (sy - H / 2) / cam.s, t: 0, col: '#fff', size: size || 1 }); }, // a popup at a screen position (CSS px), for the HUD-overlap check
   riderScreen: () => (R && cam ? { x: W / 2 + (R.x - cam.x) * cam.s, y: H / 2 + (R.y - 30 - cam.y) * cam.s, s: cam.s } : null), // the rider on screen (CSS px), for the challenge crops

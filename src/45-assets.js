@@ -127,7 +127,7 @@ const Art = {
     rec.warm = [];
     try {
       const w = Math.min(600, rec.img.naturalWidth); const h = Math.max(1, Math.round(rec.img.naturalHeight * w / rec.img.naturalWidth));
-      const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.drawImage(rec.img, 0, 0, w, h);
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(rec.img, 0, 0, w, h);
       const d = g.getImageData(0, 0, w, h).data; const col = new Float32Array(w);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (d[i + 3] > 200 && d[i] > 200 && d[i + 1] > 150 && d[i + 2] < 150 && d[i] - d[i + 2] > 80) col[x]++; }
       const pts = []; const cs = 14; // warm cells for bloom: { fx, fy, s }

@@ -242,7 +242,14 @@ Object.assign(CHAL_TIPS, {
 });
 
 /* ---------------- drawing ---------------- */
+// (round 25) structures that never move are drawn from cached tiles on a GPU canvas (wlDraw); the lift's chairs and the
+// pipeline's steam are their moving parts (WLPART 2), drawn every frame over the tiles
+const WL_STRUCTS = new Set(['lift', 'houses', 'arch', 'ship', 'walkway', 'glass', 'aqueduct', 'trestle', 'pipeline', 'wall']);
 function drawStruct(st, P, t) {
+  if (WL_STRUCTS.has(st.kind) && WLPART === 0 && wlDraw(st, st.breaks ? st.breaks.length : 0, P, () => drawStructKind(st, P, t))) { if (st.kind === 'lift' || st.kind === 'pipeline') { WLPART = 2; try { drawStructKind(st, P, t); } finally { WLPART = 0; } } return; }
+  drawStructKind(st, P, t);
+}
+function drawStructKind(st, P, t) {
   switch (st.kind) {
     case 'lift': drawLift(st, P, t); break;
     case 'houses': artOrCode(drawHousesArt(st)) || drawHouses(st, P, t); break; // (round 19) the delivered art, the code drawing while it loads or if it is missing
@@ -283,6 +290,7 @@ function drawLift(st, P, t) {
     ctx.fillStyle = steel; ctx.beginPath(); ctx.ellipse(bx - dir * 30, wy + 2, 34, 8, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = steelHi; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(bx - dir * 30, wy + 2, 34, 8, 0, 0, TAU); ctx.stroke();
     ctx.fillStyle = concrete; ctx.fillRect(bx - dir * 40 - 16, by - 6, 32, 16);
   };
+  if (WLPART !== 2) {
   station(st.up, 1); station(st.down, -1);
   // towers: a footing on the slope, a tapered tubular mast, a crossarm with the sheave train the cable runs over
   for (const s of st.sup) {
@@ -298,9 +306,10 @@ function drawLift(st, P, t) {
   // the haul cable, bullwheel to bullwheel over every tower head
   ctx.lineCap = 'round'; ctx.strokeStyle = rgbStr(mixRgb(P.deep, [20, 20, 30], 0.5)); ctx.lineWidth = 3.5; strokeLine(L, 0, L.length - 1, 0); ctx.stroke();
   ctx.strokeStyle = rgbStr(P.snowHi, 0.8); ctx.lineWidth = 1.4; strokeLine(L, 0, L.length - 1, -1.5); ctx.stroke();
-  // chairs at even spacing, hanging below the cable (clear of the towers and the bullwheels)
-  const supX = st.sup.map((s) => s.x).concat([st.up.x, st.down.x]);
-  for (let i = 12; i < L.length - 12; i += 16) {
+  }
+  // chairs at even spacing, hanging below the cable (clear of the towers and the bullwheels); they sway: the moving part
+  const supX = st.sup.map((s) => s.x).concat([st.up.x, st.down.x]); if (WLPART === 2) ctx.lineCap = 'butt'; // (over the cached tiles: a plain line, its ends are under the grip and the seat)
+  if (WLPART !== 1) for (let i = 12; i < L.length - 12; i += 16) {
     const q = L[i]; if (supX.some((sx) => Math.abs(sx - q.x) < 90)) continue; const sw = Math.sin(t * 1.3 + i * 0.7) * 2;
     const cx = q.x + sw; const cy = q.y; ctx.strokeStyle = steel; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(q.x, cy); ctx.lineTo(cx, cy + 40); ctx.stroke();
     ctx.fillStyle = steel; ctx.fillRect(q.x - 4, cy - 2, 8, 5); // the grip
@@ -309,7 +318,7 @@ function drawLift(st, P, t) {
     ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(cx - 12, cy + 37, 22, 3); ctx.fillRect(cx - 15, cy + 24, 6, 3);
   }
   // Pro: a sheave guard over the cable at every tower head (the rideable line breaks there: hop over it)
-  if (st.hard) for (const s of st.sup) {
+  if (st.hard && WLPART !== 2) for (const s of st.sup) {
     const x = s.x; const y = s.top; const a = Math.atan2(lineAt(L, x + 20) - lineAt(L, x - 20), 40); ctx.save(); ctx.translate(x, y); ctx.rotate(a); // the guard sits on the sheave train, square to the cable
     ctx.strokeStyle = rgbStr(mixRgb(P.accent, [230, 120, 40], 0.6)); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-42, 12); ctx.lineTo(-42, -14); ctx.quadraticCurveTo(0, -34, 42, -14); ctx.lineTo(42, 12); ctx.stroke();
     ctx.strokeStyle = rgbStr(P.deep); ctx.lineWidth = 2; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(-42, -14); ctx.quadraticCurveTo(0, -34, 42, -14); ctx.stroke(); ctx.setLineDash([]);
@@ -467,8 +476,10 @@ function drawTrestle(st, P, t) {
 // cuts, the plant on the crest it comes out of, a little steam
 function drawPipeline(st, P, t) {
   const w = world; const L = st.line; const n = L.length; const e = L[n - 1]; const clad = rgbStr(mixRgb([200, 200, 196], P.snowTop, 0.3)); const cladDk = rgbStr(mixRgb([130, 130, 128], P.dark, 0.35)); const steel = rgbStr(mixRgb(P.deep, [40, 40, 48], 0.4)); const conc = rgbStr(mixRgb(P.mid, P.snowTop, 0.35)); const R0 = 15;
-  const s0 = L[0]; const gy0 = w.ry(s0.x - 60); ctx.fillStyle = conc; ctx.fillRect(s0.x - 170, gy0 - 120, 150, 132); ctx.fillStyle = cladDk; ctx.fillRect(s0.x - 160, gy0 - 100, 130, 10); ctx.fillStyle = rgbStr(P.accent, 0.8); ctx.fillRect(s0.x - 150, gy0 - 76, 24, 18); ctx.fillRect(s0.x - 112, gy0 - 76, 24, 18); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(s0.x - 174, gy0 - 124, 158, 6); // the plant
-  ctx.fillStyle = cladDk; ctx.fillRect(s0.x - 70, gy0 - 190, 18, 70); for (let k = 0; k < 4; k++) { const f = ((t * 0.35 + k / 4) % 1); ctx.fillStyle = rgbStr(P.snowHi, 0.4 * (1 - f)); ctx.beginPath(); ctx.arc(s0.x - 61 + f * 40, gy0 - 196 - f * 110, 12 + f * 26, 0, TAU); ctx.fill(); } // its steam stack
+  const s0 = L[0]; const gy0 = w.ry(s0.x - 60);
+  if (WLPART === 2) { for (let k = 0; k < 4; k++) { const f = ((t * 0.35 + k / 4) % 1); ctx.fillStyle = rgbStr(P.snowHi, 0.4 * (1 - f)); ctx.beginPath(); ctx.arc(s0.x - 61 + f * 40, gy0 - 196 - f * 110, 12 + f * 26, 0, TAU); ctx.fill(); } return; }
+  ctx.fillStyle = conc; ctx.fillRect(s0.x - 170, gy0 - 120, 150, 132); ctx.fillStyle = cladDk; ctx.fillRect(s0.x - 160, gy0 - 100, 130, 10); ctx.fillStyle = rgbStr(P.accent, 0.8); ctx.fillRect(s0.x - 150, gy0 - 76, 24, 18); ctx.fillRect(s0.x - 112, gy0 - 76, 24, 18); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(s0.x - 174, gy0 - 124, 158, 6); // the plant
+  ctx.fillStyle = cladDk; ctx.fillRect(s0.x - 70, gy0 - 190, 18, 70); if (WLPART !== 1) for (let k = 0; k < 4; k++) { const f = ((t * 0.35 + k / 4) % 1); ctx.fillStyle = rgbStr(P.snowHi, 0.4 * (1 - f)); ctx.beginPath(); ctx.arc(s0.x - 61 + f * 40, gy0 - 196 - f * 110, 12 + f * 26, 0, TAU); ctx.fill(); } // its steam stack (the puffs move: not in the cached tiles)
   for (const s of st.sup) { const x = s.x; const top = s.top; const gy = w.ry(x) + 12;
     if (s.valve) { ctx.fillStyle = conc; ctx.fillRect(x - 34, top - 4, 68, gy - top + 4); ctx.fillStyle = cladDk; ctx.fillRect(x - 28, top + 14, 56, 6); ctx.fillStyle = rgbStr(mixRgb([200, 60, 50], P.accent, 0.3)); ctx.beginPath(); ctx.arc(x, top - 34, 9, 0, TAU); ctx.fill(); ctx.fillStyle = steel; ctx.fillRect(x - 2, top - 30, 4, 26); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(x - 36, top - 8, 72, 5); continue; } // a valve house under a Pro cut
     ctx.fillStyle = steel; ctx.fillRect(x - 15, top, 5, gy - top); ctx.fillRect(x + 10, top, 5, gy - top); ctx.fillRect(x - 18, top - 2, 36, 6); ctx.strokeStyle = steel; ctx.lineWidth = 1.5; ctx.beginPath(); for (let y = top + 30; y < gy - 20; y += 44) { ctx.moveTo(x - 12, y); ctx.lineTo(x + 12, y + 30); ctx.moveTo(x + 12, y); ctx.lineTo(x - 12, y + 30); } ctx.stroke(); ctx.fillStyle = conc; ctx.fillRect(x - 20, gy - 18, 40, 14); }

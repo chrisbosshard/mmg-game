@@ -334,7 +334,7 @@ function fgFade(c, key, x, y, w, h, im) {
 const fgGrid = new WeakMap();
 function fgSolid(im, u0, u1, v0, v1) {
   let G = fgGrid.get(im.img);
-  if (!G) { G = { n: 24, m: 24, a: null }; try { const cv = document.createElement('canvas'); cv.width = G.n; cv.height = G.m; const g = cv.getContext('2d'); g.drawImage(im.img, 0, 0, G.n, G.m); const d = g.getImageData(0, 0, G.n, G.m).data; G.a = new Uint8Array(G.n * G.m); for (let i = 0; i < G.n * G.m; i++) G.a[i] = d[i * 4 + 3] > 90 ? 1 : 0; } catch (e) { G.a = null; } fgGrid.set(im.img, G); }
+  if (!G) { G = { n: 24, m: 24, a: null }; try { const cv = document.createElement('canvas'); cv.width = G.n; cv.height = G.m; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im.img, 0, 0, G.n, G.m); const d = g.getImageData(0, 0, G.n, G.m).data; G.a = new Uint8Array(G.n * G.m); for (let i = 0; i < G.n * G.m; i++) G.a[i] = d[i * 4 + 3] > 90 ? 1 : 0; } catch (e) { G.a = null; } fgGrid.set(im.img, G); }
   if (!G.a) return true;
   const i0 = Math.max(0, Math.floor(clamp(u0, 0, 1) * G.n)); const i1 = Math.min(G.n - 1, Math.floor(clamp(u1, 0, 1) * G.n)); const j0 = Math.max(0, Math.floor(clamp(v0, 0, 1) * G.m)); const j1 = Math.min(G.m - 1, Math.floor(clamp(v1, 0, 1) * G.m));
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (G.a[j * G.n + i]) return true;
@@ -621,6 +621,11 @@ function pHills(c, o) {
   }
   if (o.snowCap) { g.fillStyle = pc(c, o.snowCap, 0.7); g.beginPath(); for (const s of hs) { g.moveTo(s.x - s.rx * 0.5, base + 2 - s.h * 0.85); g.ellipse(s.x, base + 2 - s.h * 0.8, s.rx * 0.5, s.h * 0.2, 0, Math.PI, TAU); } g.fill(); }
 }
+const floeSprites = new Map();
+function floeSprite(col) { // a flat ellipse (11 : 1) in one colour, drawn stretched to each floe's size
+  let cv = floeSprites.get(col); if (cv) return cv; if (floeSprites.size > 6) floeSprites.delete(floeSprites.keys().next().value);
+  cv = document.createElement('canvas'); cv.width = 640; cv.height = 58; const g = cv.getContext('2d'); g.fillStyle = col; g.beginPath(); g.ellipse(320, 29, 320, 28.8, 0, 0, TAU); g.fill(); floeSprites.set(col, cv); return cv;
+}
 function pBand(c, o) {
   const g = c.g; const y0 = c.base; const lo = Math.max(c.lo, -50); const hi = Math.min(c.hi, W + 50);
   const gr = g.createLinearGradient(0, y0, 0, y0 + c.V * 0.4); gr.addColorStop(0, pc(c, o.col)); gr.addColorStop(1, pc(c, o.col2 || 'floor'));
@@ -630,8 +635,8 @@ function pBand(c, o) {
     feats(c, 90, (x, j, sp) => { if (x < lo || x > hi) return; const y = y0 + 4 + hash(j * 3.3) * c.V * 0.16; g.fillRect(x, y, sp * (0.3 + hash(j) * 0.6), 1.5 * c.k); });
   }
   if (o.floes) {
-    g.fillStyle = pc(c, o.floes, o.floeA || 0.75);
-    feats(c, 260, (x, j, sp) => { if (hash(j * 7.7) < 0.35) return; const xf = x + hash(j * 1.1) * sp * 0.5; if (xf < lo || xf > hi) return; const y = y0 + (0.02 + hash(j * 2.2) * 0.14) * c.V; const w = sp * (0.25 + hash(j * 4.4) * 0.45); g.beginPath(); g.ellipse(xf, y, w, w * 0.09, 0, 0, TAU); g.fill(); });
+    g.fillStyle = pc(c, o.floes, o.floeA || 0.75); const spr = GPU.on ? floeSprite(g.fillStyle) : null; // (round 25) on a GPU canvas a floe is a sprite: an ellipse this flat is not one of its ready-made shapes but a path with a mask
+    feats(c, 260, (x, j, sp) => { if (hash(j * 7.7) < 0.35) return; const xf = x + hash(j * 1.1) * sp * 0.5; if (xf < lo || xf > hi) return; const y = y0 + (0.02 + hash(j * 2.2) * 0.14) * c.V; const w = sp * (0.25 + hash(j * 4.4) * 0.45); if (spr) { g.drawImage(spr, xf - w, y - w * 0.09, 2 * w, w * 0.18); return; } g.beginPath(); g.ellipse(xf, y, w, w * 0.09, 0, 0, TAU); g.fill(); });
   }
   if (o.sunPath && (c.P.sunKind === 'sun' || c.P.sunKind === 'moon') && c.hy + (c.P.sunY - 0.6) * c.V < y0) { // reflection only under a drawn disc above the water
     const P = c.P; const sx = P.sunX * W; g.fillStyle = rgbStr(P.glow, 0.45);

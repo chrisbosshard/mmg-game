@@ -359,6 +359,13 @@ window.GAME_CONFIG = (function () {
     // (never below the screen's plain resolution). false = always draw at full resolution.
     adaptiveResolution: true,
 
+    // How the picture is drawn. 'auto': in any browser with a real graphics card (its WebGL names a hardware renderer)
+    // the terrain, rails, structures and hazards are drawn from cached tiles, which is what a graphics card is fast at;
+    // in software rendering (or without WebGL) they are drawn directly, as before. true / false force one way.
+    // Measured in Chrome only: if a device (an iPhone, a Firefox) looks wrong or runs worse, set this to false and
+    // every browser draws directly again. The caches' memory is capped (three screens' worth, 48-192 MB).
+    gpuCanvas: 'auto',
+
     // Development / testing only. Leave as is for real play.
     //   autopilot: false | 'safe' (handles hazards) | true (also flips and grabs);
     //   startBiome: '' or a biome id (zurich, alps, caverns, oslo, tundra, birch, vienna, gorge, barcelona, volcanic);

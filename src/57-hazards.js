@@ -173,7 +173,14 @@ const dzBack = (P, base) => rgbStr(mixRgb(mixRgb(base, P.deep, 0.3), P.mid, 0.45
 function dzStripes(x0, y0, wd, ht) { ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, wd, ht); ctx.clip(); ctx.fillStyle = DZ.warnB; ctx.fillRect(x0, y0, wd, ht); ctx.fillStyle = DZ.warnA; const st = 12; for (let xx = x0 - ht; xx < x0 + wd + ht; xx += st * 2) { ctx.beginPath(); ctx.moveTo(xx, y0 + ht); ctx.lineTo(xx + ht, y0); ctx.lineTo(xx + ht + st, y0); ctx.lineTo(xx + st, y0 + ht); ctx.closePath(); ctx.fill(); } ctx.restore(); }
 function dzShadow(x0, x1, gy, k) { const cx = (x0 + x1) / 2; const w = world; const cy = w ? w.ry(cx) : gy; const a = w && x1 - x0 > 1 ? Math.atan2(w.ry(x1) - w.ry(x0), x1 - x0) : 0; ctx.fillStyle = DZ.shadow; ctx.beginPath(); ctx.ellipse(cx, cy + 3, Math.max(8, (x1 - x0) / 2), 6 * (k || 1), a, 0, TAU); ctx.fill(); } // (round 22) it lies along the slope
 function dzRim(x, y0, y1) { ctx.fillStyle = DZ.rim; ctx.fillRect(x, Math.min(y0, y1), 2.5, Math.abs(y1 - y0)); }
+// (round 25) an overhead hazard never moves: on a GPU canvas it is drawn from cached tiles (wlDraw), so its dark outline
+// (the art re-drawn four times under a filter, with up to 70 repeated slices each) is made once, not every frame
 function drawHz2(o, P, t) {
+  if (o.gone) return;
+  if (o.fam === 'over' && !o.giant && !HIDE.kind && wlDraw(o, (o.smashed ? 1 : 0) + (o.art ? 2 : 0), P, () => drawHz2Direct(o, P, t))) return;
+  drawHz2Direct(o, P, t);
+}
+function drawHz2Direct(o, P, t) {
   if (o.gone) return; const w = world; ctx.save(); if (o.smashed) ctx.globalAlpha = 0.18;
   if (HIDE.kind === o.kind && o.giant) { if (o.fam === 'cross') drawGiantChute(o, P, w); ctx.restore(); return; }
   if (HIDE.kind === o.kind) { if (!drawHz2Art(o, P, t, w, true)) { if (o.fam === 'over') drawOver(o, P, t, w, true); else if (o.fam === 'roll') drawRoll(o, P, t, w, true); else drawTimed(o, P, t, w, true); } ctx.restore(); return; } // (the contrast check: the surroundings without the core)
