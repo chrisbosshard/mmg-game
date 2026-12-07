@@ -2,6 +2,9 @@
  * Round 19: run-ending hazards of new families, introduced over a run.
  *   over   something low overhead (a girder, a branch, a rope, an icicle): riding under it is safe, a jump under it ends
  *          the run; the answer is not to jump (or to jump well before or after it).
+ *   grind  [M2-A] (round 26) something low that blocks the slope (a low girder, a lift rope, a mooring line, a balcony's
+ *          railing): no way under it, riding into it ends the run; the answer is to jump onto its top and grind along it
+ *          (or to jump clean over a short one). These four kinds were overhead pieces until round 25. See GRIND.
  *   roll   something that rolls down the slope ahead (a snowball, a log, a barrel, a boulder, a lava bomb). (Round 26) it
  *          is already rolling when it first comes into view, on any screen: it starts while the rider is still ROLL.view
  *          px away (beyond the right edge of the widest view), and rolls at about a third of the rider's speed, steered
@@ -17,15 +20,16 @@
  * world.haz2 holds them; each also registers a hazard (world.hz) for the fairness monitor, the bots and the landing scan.
  * ==================================================================== */
 const HZ2 = {
-  girder: { fam: 'over', name: 'low girder', hint: 'Low girder: stay down, don’t jump.', shield: 'deflect', bw: 150, th: 26, look: 'girder' },
-  liftrope: { fam: 'over', name: 'lift rope', hint: 'Lift rope: stay down, don’t jump.', shield: 'deflect', len: 360, look: 'rope' },
+  // [M2-A] (round 26) four kinds are no longer overhead: they stand low on the slope, block it, and are ground along (fam 'grind', see GRIND)
+  girder: { fam: 'grind', name: 'low girder', hint: 'Low girder: jump onto it and grind.', shield: 'lift', hh: 60, ww: 30, look: 'girder' },
+  liftrope: { fam: 'grind', name: 'lift rope', hint: 'Lift rope: jump onto it and grind.', shield: 'lift', hh: 60, ww: 30, look: 'rope' },
   stalactite: { fam: 'over', name: 'icicles', hint: 'Icicles overhead: stay down, don’t jump.', shield: 'shatter', bw: 90, th: 30, look: 'stalactite' },
-  mooringline: { fam: 'over', name: 'mooring line', hint: 'Mooring line: stay down, don’t jump.', shield: 'deflect', len: 380, look: 'rope' },
+  mooringline: { fam: 'grind', name: 'mooring line', hint: 'Mooring line: jump onto it and grind.', shield: 'lift', hh: 60, ww: 30, look: 'rope' },
   icelintel: { fam: 'over', name: 'ice arch', hint: 'Low ice arch: stay down, don’t jump.', shield: 'shatter', bw: 140, th: 34, look: 'icelintel' },
   lowbranch: { fam: 'over', name: 'low branch', hint: 'Low branch: stay down, don’t jump.', shield: 'shatter', bw: 190, th: 20, look: 'branch' },
   pergola: { fam: 'over', name: 'pergola beam', hint: 'Pergola: stay down, don’t jump.', shield: 'shatter', bw: 170, th: 22, look: 'pergola' },
   overhang: { fam: 'over', name: 'rock overhang', hint: 'Rock overhang: stay down, don’t jump.', shield: 'shatter', bw: 160, th: 40, look: 'overhang' },
-  balcony: { fam: 'over', name: 'balcony', hint: 'Low balcony: stay down, don’t jump.', shield: 'deflect', bw: 170, th: 30, look: 'balcony' },
+  balcony: { fam: 'grind', name: 'balcony', hint: 'Balcony railing: jump onto it and grind.', shield: 'lift', hh: 60, ww: 30, look: 'balcony' },
   snowball: { fam: 'roll', name: 'snowball', hint: 'A snowball is rolling down ahead of you. Jump it.', shield: 'shatter', r: 34, look: 'snowball' },
   iceball: { fam: 'roll', name: 'ice ball', hint: 'An ice ball is rolling down ahead of you. Jump it.', shield: 'shatter', r: 33, look: 'iceball' },
   barrel: { fam: 'roll', name: 'barrel', hint: 'A barrel is rolling down ahead of you. Jump it.', shield: 'shatter', r: 31, look: 'barrel' },
@@ -60,7 +64,7 @@ function hz2Def(kind, scene) {
 }
 const HZ2_SCENE = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
 for (const sc of Object.keys(BIOME)) if (obstOn(sc)) for (const k of HZ2_SCENE_KINDS(sc)) { const A = OBST_ART[k]; for (const g of [A.g, A.base, A.col]) if (g && BIOME[sc].props) BIOME[sc].props['obs:' + g] = obstSrc(sc, g); }
-const HZ2_UNLOCK = { over: 3000, roll: 3900, timed: 4800 }; const HZ2_PAIRS = 6500; // metres (a newcomer reaches ~3 km at 1:00, a skilled rider at ~0:55; then ~1:15, ~1:35, ~2:10) (round 19: from 2100 so the first minute stays as it was)
+const HZ2_UNLOCK = { over: 3000, grind: 3000, roll: 3900, timed: 4800 }; const HZ2_PAIRS = 6500; // metres (a newcomer reaches ~3 km at 1:00, a skilled rider at ~0:55; then ~1:15, ~1:35, ~2:10) (round 19: from 2100 so the first minute stays as it was)
 const OVER_H = 100; // an overhead piece's underside stands this high over the snow (a riding rider's head is at ~62)
 // (round 26) ROLL.view: how far ahead of the rider a rolling thing starts to roll. The widest view in use: a 21:9 screen at
 // the widest zoom (0.5 x base: 2000 world px high, 4780 wide), the rider no further left than 16 % of the width (CAM.airMin)
@@ -81,7 +85,7 @@ const hz2Share = (x) => clamp(0.3 + 0.5 * (metresAt(x) - HZ2_UNLOCK.over) / (750
 World.prototype.pHz2 = function (c, kind) {
   const def = hz2Def(kind, this.cur.id); const seen = this.hz2Seen(kind); this.hz2Count[kind] = seen + 1; const easy = seen < 2 && !DBG.hz2Hard;
   if (easy) c.lead = Math.max(c.lead, c.v * 1.0); // calm before a first meeting
-  const o = def.fam === 'over' ? this.hz2Over(c, kind, def, easy) : def.fam === 'roll' ? this.hz2Roll(c, kind, def, easy) : def.fam === 'cross' ? this.hz2GiantX(c, kind, def, easy) : def.fam === 'chase' ? this.hz2GiantC(c, kind, def, easy) : this.hz2Timed(c, kind, def, easy);
+  const o = def.fam === 'over' ? this.hz2Over(c, kind, def, easy) : def.fam === 'grind' ? this.hz2Grind(c, kind, def, easy) : def.fam === 'roll' ? this.hz2Roll(c, kind, def, easy) : def.fam === 'cross' ? this.hz2GiantX(c, kind, def, easy) : def.fam === 'chase' ? this.hz2GiantC(c, kind, def, easy) : this.hz2Timed(c, kind, def, easy);
   if (easy) { this.straight(c.v * 0.8, 0.2); this.clearUntil = Math.max(this.clearUntil, this.last().x); } // and calm after
   if (this.hz2Log && this.hz2Log.length < 400) this.hz2Log.push([Math.round(o.x), kind]); else if (!this.hz2Log) this.hz2Log = [[Math.round(o.x), kind]];
   return o;
@@ -93,6 +97,46 @@ World.prototype.hz2Over = function (c, kind, def, easy) {
   this.haz2.push(o); o.hz = this.hazard({ type: 'over', x: o.x0, x1: o.x1, h: OVER_H, act: 'down', ref: o });
   this.heartLine(o.x0 - 40, Math.max(3, Math.round(span / 60) + 2), 60, 26); // low hearts: the line to take is under it
   this.clearUntil = Math.max(this.clearUntil, o.x1 + c.v * 0.35); this.runTo(this.clearUntil, this.flatter(0.2));
+  return o;
+};
+/* [M2-A] (round 26) the grind family: a piece that stands low on the slope and blocks it. There is no way under it: riding
+ * (or jumping too low) into it ends the run. A jump that comes down on its top is caught by its path like any rail: a grind
+ * along it with the usual score, sparks and sound, a drop or a hop at its end. (A rider whose jump carries past its far end has simply jumped it.)
+ * The top where the rider gets on is at most 60 px over the snow (a bench: 66; a plain jump clears every hazard up to 88).
+ * Geometry per kind, from the delivered art (art/<scene>/obstacles.svg, 2 units per world px): the art point (u0, vLine)
+ * is the uphill end of one section's grind line and (u1, vLine) its downhill end; that line stands `top` px over the snow
+ * at both ends (the whole group is moved down by that much and drawn BEFORE the terrain, so the snow covers the posts' and
+ * columns' feet and most of their height); a rope's line hangs `sag` px lower mid-span as drawn, x `ky` (the art is drawn
+ * at that share of its height: a flatter rope reads as one line to ride). nMax: the most sections in a row. crop: the part of the
+ * group that is drawn (the balcony without its house); mirror: from this art x the support is repeated, mirrored, at the
+ * uphill end. path: the path kind (its grind name in PATH_NAMES). Shield: the bubble lifts the rider onto the top
+ * (a grind, counted as a deflect); nothing shatters. */
+const GRIND = {
+  girder: { top: 40, sag: 0, u0: 60, u1: 540, vLine: 348, mirror: 440, nMax: 8, path: 'grGirder' }, // the lattice girder low over the snow, its columns behind the snow edge
+  liftrope: { top: 60, sag: 40, ky: 0.6, u0: 80, u1: 800, vLine: 290, nMax: 6, path: 'grRope' }, // the rope's ends 60 px up at the posts; as delivered it hangs 40 px lower mid-span, drawn at ky of its height: 24 px
+  mooringline: { top: 60, sag: 40, ky: 0.6, u0: 80, u1: 840, vLine: 290, nMax: 6, path: 'grRope' },
+  balcony: { top: 56, sag: 0, u0: 68, u1: 470, vLine: 277, crop: [58, 270, 412, 132], nMax: 9, path: 'grBalcony' } // slab, railing and pots only: the slab's foot 5 px into the snow, the railing's top is the line
+};
+for (const k in GRIND) { const G = GRIND[k]; G.sec = (G.u1 - G.u0) / 2; if (DBG.ropeSag && G.ky) G.ky = Number(DBG.ropeSag); /* (debug: 1 = the delivered sag, for the comparison pictures) */ G.sagPx = G.sag * (G.ky || 1); }
+// A jump that clears the front face flies on for 250 px (slow) to 1500 px (fast) past it, so a piece only one art section
+// long (200-380 px) could never be come down on. The piece is therefore the delivered section repeated end to end (a long
+// low girder on its columns, a rope from post to post, a row of balconies), from the face to a little past where a fast
+// rider's jump over the face lands; each section follows the snow between its own two ends.
+World.prototype.hz2Grind = function (c, kind, def, easy) {
+  const G = GRIND[kind]; const sec = G.sec;
+  const xa = this.forcedX(c, c.v * 0.6 + 300); this.runTo(xa - c.v * 0.5, this.flatter(0.22)); this.runTo(xa + 600, this.flatter(0.2));
+  const far = this.jumpLand(c, xa - c.v * 0.3, 0.2); const n = clamp(Math.ceil((far + 200 - xa) / sec), 3, G.nMax); const span = n * sec; const xb = xa + span; this.runTo(xb + 300, this.flatter(0.2));
+  const g = []; for (let i = 0; i <= n; i++) g.push(this.ry(xa + i * sec));
+  // the grind line: per section straight between the snow at its two ends (each art section is sheared to that chord), a rope lower mid-span
+  const line = (xx) => { const u = clamp((xx - xa) / sec, 0, n - 1e-6); const i = Math.floor(u); const f = u - i; return g[i] + (g[i + 1] - g[i]) * f - (G.top - G.sagPx * 4 * f * (1 - f)); };
+  const pts = []; const m = Math.round(span / 10); for (let i = 0; i <= m; i++) { const xx = xa + span * i / m; pts.push({ x: xx, y: line(xx) }); }
+  const p = this.span(pts, G.path, { endJump: true, hz2: true, lift: G.top });
+  const o = { fam: 'grind', kind, x: xa + span / 2, x0: xa, x1: xb, gy: this.ry(xa + span / 2), hh: G.top, ww: span, n, g, look: def.look, seed: c.rng(), easy, smashed: false, scene: this.cur.id, art: !!def.art, path: p, line };
+  // for the bots and the fairness monitor it is an obstacle at its front face, as high as its top there: the jump that
+  // clears that face comes down on the line
+  this.haz2.push(o); o.hz = this.hazard({ type: 'obs', x: xa, x1: xa + def.ww, h: def.hh, act: 'full', ref: o, grind: o });
+  this.heartsOnPath(p, 84, 34); // the hearts run along the top: the line to take
+  this.clearUntil = Math.max(this.clearUntil, xb + c.v * 0.35); this.railEndZone(c, p, 0.2); // (as a rail: the end pops the rider off)
   return o;
 };
 World.prototype.hz2Roll = function (c, kind, def, easy) {
@@ -120,7 +164,12 @@ World.prototype.hz2Timed = function (c, kind, def, easy) {
 };
 // pairs (from ~2:20): a ground hazard then an overhead one (jump, then stay down), or an overhead one then a timed or rolling one
 World.prototype.hz2Pair = function (c) {
-  const ks = (HZ2_SCENE[this.cur.id] || []).filter((k) => hz2Unlocked(k, this.last().x) && this.hz2Seen(k) >= 2); /* (giants never come in a pair) */ const over = ks.find((k) => HZ2[k].fam === 'over'); const other = ks.find((k) => HZ2[k].fam !== 'over');
+  const ks = (HZ2_SCENE[this.cur.id] || []).filter((k) => hz2Unlocked(k, this.last().x) && this.hz2Seen(k) >= 2); /* (giants never come in a pair) */ const over = ks.find((k) => HZ2[k].fam === 'over'); const other = ks.find((k) => HZ2[k].fam !== 'over' && HZ2[k].fam !== 'grind');
+  // [M2-A] a pair with a grind piece: the piece first (jump on, grind, come off), then, after its own clear stretch, the scene's
+  // other kind; never a ground obstacle right before its face (the landing from that jump would be the take-off for this one).
+  // Barcelona has no other kind: the planter follows the balcony
+  const grind = ks.find((k) => HZ2[k].fam === 'grind');
+  if (grind) { this.pHz2(c, grind); if (other) this.pHz2(c, other); else if (this.cur.id === 'barcelona') this.pObstacles(c, 'planter', 1, 60, 64, 62, 76); return true; }
   if (over && (!other || c.rng() < 0.5)) { const pk = PAIR_KIND[this.cur.id]; if (pk) this.pObstacles(c, pk, 1, 70, 76, 58, 70); else if (other) this.pHz2(c, other); else if (this.cur.id === 'barcelona') this.pObstacles(c, 'planter', 1, 60, 64, 62, 76); /* (round 26: the gate is gone; a planter, then the balcony) */ this.pHz2(c, over); return true; }
   if (over && other) { this.pHz2(c, over); this.pHz2(c, other); return true; }
   return false;
@@ -165,6 +214,7 @@ function hz2Hit(r, w, shield) {
     const o = w.haz2[i]; if (o.smashed) continue; let hit = false;
     if (o.giant) { if (giantHitTest(r, w, o)) { crash(r, o.kind); return true; } continue; } // (round 22) a giant roller: the Shield does not stop it
     if (o.fam === 'over') { if (hx < o.x0 || hx > o.x1 || r.att) continue; const u = o.under(hx); hit = hy < u && hy > u - (o.rope ? 400 : o.th + 140); } // the head above the underside: through it
+    else if (o.fam === 'grind') { if (r.att || r.x < o.x0 - 40 || r.x > o.x1 + 40) continue; hit = [[bx, by], [r.x, r.y - 4]].some(([px, py]) => px > o.x0 + 6 && px < o.x1 - 6 && py > o.line(px) + 12 && py < w.ry(px) + 6); } // [M2-A] inside its body: under the line, over the snow (a rider coming down on the line has been caught by its path before)
     else if (o.fam === 'roll') { if (o.passed || Math.abs(o.x - r.x) > 120 || r.att) continue; const cy = w.ry(o.x) - o.r; const rr = o.r * 0.82; hit = Math.hypot(bx - o.x, by - cy) < rr + 10 || Math.hypot(r.x - o.x, r.y - 4 - cy) < rr + 2; }
     else { if (Math.abs(o.x - r.x) > 80 || r.att) continue; if (!hz2Phase(o).on) continue; const gy = w.ry(o.x); const top = gy - o.hh * PHYS.hitH; hit = [[bx, by], [r.x, r.y - 4]].some(([px, py]) => Math.abs(px - o.x) < o.ww * 0.5 * PHYS.hitW + 6 && py > top && py < gy + 6); }
     if (!hit) continue;
@@ -177,6 +227,10 @@ function hz2Hit(r, w, shield) {
 // bubble down and under them; a jet or a spurt splashes off it
 function hz2Shield(r, o) {
   const how = HZ2[o.kind].shield; run.stats.effects.shield++; run.stats.smashes++; addChain(SCORE.smash, how === 'shatter' ? 'Smash' : 'Deflect');
+  if (o.fam === 'grind') { // [M2-A] the bubble rides up its face: the rider is set on the top and grinds on from there
+    const p = o.path; const s = p.sAtX(clamp(r.x, p.bx0 + 2, p.bx1 - 2)); const v = Math.max(320, r.grounded ? r.s : Math.hypot(r.vx, r.vy)); p.at(s, TMP); r.x = TMP.x; r.y = TMP.y; r.ang = TMP.a;
+    attach(r, p, s, v); r.rot = 0; r.rotF = 0; r.airT = 0; r.overGap = null; o.deflT = run.t; r.inv = Math.max(r.inv, 0.25); if (!demo) { popup('Deflect!', r.x, r.y - 90, '#7fd8ff'); Sound.smash(); }
+    for (let i = 0; i < 14; i++) spawn(r.x + 10, r.y + 10, 80 + Math.random() * 200, -Math.random() * 300, 0.6, 2 + Math.random() * 2, 'snow'); return; }
   if (how === 'shatter' || o.fam === 'roll') { o.smashed = true; const y = o.fam === 'over' ? o.under(r.x) - 10 : world.ry(o.x) - (o.r || 40); if (!demo) { Sound.smash(); popup('Smash!', r.x, y - 40, '#ffb340'); shake = Math.max(shake, 5); } for (let i = 0; i < 22; i++) spawn(o.fam === 'over' ? r.x : o.x, y, (Math.random() - 0.3) * 480, -Math.random() * 360, 0.8, 2 + Math.random() * 4, 'chunk'); return; }
   if (o.fam === 'over') { const u = o.under(r.x); r.y = Math.min(r.y, u + 62); if (r.vy < 260) r.vy = 260; } // pressed down under it
   o.deflT = run.t; if (!demo) { popup('Deflect!', r.x, r.y - 90, '#7fd8ff'); Sound.smash(); } r.inv = Math.max(r.inv, 0.25);
@@ -204,16 +258,25 @@ function dzRim(x, y0, y1) { ctx.fillStyle = DZ.rim; ctx.fillRect(x, Math.min(y0,
 // (the art re-drawn four times under a filter, with up to 70 repeated slices each) is made once, not every frame
 function drawHz2(o, P, t) {
   if (o.gone) return;
-  if (o.fam === 'over' && !o.giant && !HIDE.kind && wlDraw(o, (o.smashed ? 1 : 0) + (o.art ? 2 : 0), P, () => drawHz2Direct(o, P, t))) return;
+  if ((o.fam === 'over' || o.fam === 'grind') && !o.giant && !HIDE.kind && wlDraw(o, (o.smashed ? 1 : 0) + (o.art ? 2 : 0), P, () => drawHz2Direct(o, P, t))) return; // ([M2-A] a grind piece never moves either)
   drawHz2Direct(o, P, t);
 }
 function drawHz2Direct(o, P, t) {
   if (o.gone) return; const w = world; ctx.save(); if (o.smashed) ctx.globalAlpha = 0.18;
   if (HIDE.kind === o.kind && o.giant) { if (o.fam === 'cross') drawGiantChute(o, P, w); ctx.restore(); return; }
-  if (HIDE.kind === o.kind) { if (!drawHz2Art(o, P, t, w, true)) { if (o.fam === 'over') drawOver(o, P, t, w, true); else if (o.fam === 'roll') drawRoll(o, P, t, w, true); else drawTimed(o, P, t, w, true); } ctx.restore(); return; } // (the contrast check: the surroundings without the core)
+  if (HIDE.kind === o.kind) { if (!drawHz2Art(o, P, t, w, true)) { if (o.fam === 'over') drawOver(o, P, t, w, true); else if (o.fam === 'grind') drawGrind(o, P, t, w, true); else if (o.fam === 'roll') drawRoll(o, P, t, w, true); else drawTimed(o, P, t, w, true); } ctx.restore(); return; } // (the contrast check: the surroundings without the core)
   if (o.giant) { drawGiant(o, P, t, w); ctx.restore(); return; }
-  if (!drawHz2Art(o, P, t, w)) switch (o.fam) { case 'over': drawOver(o, P, t, w); break; case 'roll': drawRoll(o, P, t, w); break; default: drawTimed(o, P, t, w); }
+  if (!drawHz2Art(o, P, t, w)) switch (o.fam) { case 'over': drawOver(o, P, t, w); break; case 'grind': drawGrind(o, P, t, w); break; case 'roll': drawRoll(o, P, t, w); break; default: drawTimed(o, P, t, w); }
   ctx.restore();
+}
+// [M2-A] a grind piece without its art (a scene without the file, or the file still loading): a plain solid body from the
+// line down to the snow (no gap that reads as a way through), striped and rimmed on the face the rider comes to.
+// back: the surroundings only (the contrast check): its contact shadow
+function drawGrind(o, P, t, w, back) {
+  const ga = w.ry(o.x0); const gb = w.ry(o.x1); dzShadow(o.x0, o.x1, w.ry(o.x), 1); if (back) return;
+  ctx.fillStyle = dzBody(P, o.look === 'rope' ? [40, 40, 50] : o.look === 'balcony' ? [150, 96, 84] : [60, 66, 96]);
+  ctx.beginPath(); ctx.moveTo(o.x0, ga + 10); for (let xx = o.x0; xx < o.x1; xx += 12) ctx.lineTo(xx, o.line(xx)); ctx.lineTo(o.x1, o.line(o.x1)); ctx.lineTo(o.x1, gb + 10); ctx.closePath(); ctx.fill();
+  const top = o.line(o.x0); dzStripes(o.x0, top + 3, 12, Math.max(4, ga - top)); dzRim(o.x0 - 1, top, ga + 4);
 }
 // (round 21/22) the delivered art as the hazard's core: the scene's surroundings behind (code, only what the art does not
 // already bring: no second set of posts, abutments, columns, walls or ball sources), the group sheared to the slope (balls
@@ -228,8 +291,20 @@ function drawHz2Art(o, P, t, w, hide) {
   const rec = (g) => { const r = Art.rec(obstSrc(o.scene, g)); return r && r.vb ? r : null; };
   const put = (g, ux, uy, kk) => { const src = obstSrc(o.scene, g); const vb = Art.rec(src).vb; ctx.save(); ctx.translate((vb[0] - ux) * kk, (vb[1] - uy) * kk); const ok = artPart(src, vb[0], vb[1], vb[2], vb[3], kk); ctx.restore(); return ok; };
   const ow = Math.max(1.4, 1.5 / ((cam && cam.s) || 1)); // the outline: ~1.5 screen px
-  const outlined = (fn) => { if (ctx.filter !== undefined && !SKIP.has('rim')) { ctx.save(); ctx.filter = 'brightness(0.2) saturate(1.4)'; for (const [dx, dy] of [[ow, 0], [-ow, 0], [0, -ow], [0, ow]]) { ctx.save(); ctx.translate(dx, dy); fn(); ctx.restore(); } ctx.restore(); ctx.filter = 'none'; } fn(); };
+  let dark = false; // (true while the outline's darkened copies are drawn)
+  const outlined = (fn) => { if (ctx.filter !== undefined && !SKIP.has('rim')) { ctx.save(); ctx.filter = 'brightness(0.2) saturate(1.4)'; dark = true; for (const [dx, dy] of [[ow, 0], [-ow, 0], [0, -ow], [0, ow]]) { ctx.save(); ctx.translate(dx, dy); fn(); ctx.restore(); } dark = false; ctx.restore(); ctx.filter = 'none'; } fn(); };
   const count = () => { if (!hide) Art.stats.obstArt = (Art.stats.obstArt || 0) + 1; return true; };
+  if (o.fam === 'grind') { // [M2-A] the delivered section, repeated end to end, moved down so that its grind line stands GRIND.top over the snow, each section sheared to the snow between its ends; drawn before the terrain (drawWorld), so the snow covers what is below
+    const G = GRIND[o.kind]; if (!rec(A.g)) return false; const src = obstSrc(o.scene, A.g); const ky = G.ky || 1;
+    dzShadow(o.x0, o.x1, w.ry(o.x), 1); if (hide) return true;
+    const part = () => { if (G.crop) { ctx.save(); ctx.translate((G.crop[0] - G.u0) * k, (G.crop[1] - G.vLine) * k); artPart(src, G.crop[0], G.crop[1], G.crop[2], G.crop[3], k); ctx.restore(); } else put(A.g, G.u0, G.vLine, k); };
+    const body = () => { for (let i = 0; i < o.n; i++) { ctx.save(); ctx.translate(o.x0 + i * G.sec, o.g[i] - G.top); ctx.transform(1, (o.g[i + 1] - o.g[i]) / G.sec, 0, ky, 0, 0); // the origin: the section's uphill end of the line = the art point (u0, vLine)
+      part(); if (G.mirror && i === 0) { ctx.save(); ctx.translate(G.sec, 0); ctx.scale(-1, 1); ctx.beginPath(); ctx.rect((G.mirror - G.u0) * k, -400, (G.u1 - G.mirror) * k + 12, 1400); ctx.clip(); part(); ctx.restore(); } // the art's own support again at the uphill end
+      ctx.restore(); } };
+    outlined(body);
+    dzRim(o.x0 - 1, o.g[0] - G.top, o.g[0] + 4); // the bright rim on the face the rider comes to
+    return count();
+  }
   if (o.fam === 'over') {
     if (!rec(A.g)) return false; drawOver(o, P, t, w, 'art'); if (hide) return true;
     const gy0 = w.ry(o.x0); const sl = (w.ry(o.x1) - gy0) / Math.max(1, o.x1 - o.x0); const u0 = A.gap ? A.gap[0] : A.rope[0];
@@ -238,7 +313,12 @@ function drawHz2Art(o, P, t, w, hide) {
     const span = A.gap ? (A.gap[1] - A.gap[0]) * k : 0; const rb = rec(A.g); const vb = rb.vb; const src = obstSrc(o.scene, A.g);
     // a piece the art cuts off straight at its top (y = 0: icicles from the roof, a trunk, a house wall) goes on upwards: its
     // top slice repeated; a level piece's supports reach down to the snow below them: their bottom slice repeated
-    const slice = (v0, h, dy, n) => { const st = h - 4; for (let i = 1; i <= n; i++) { ctx.save(); ctx.translate((vb[0] - u0) * k, (v0 - 600) * k + dy * i * st * k); artPart(src, vb[0], v0, vb[2], h, k); ctx.restore(); } }; // (the slices overlap: no seams)
+    const slice = (v0, h, dy, n) => { const st = h - 4;
+      // (round 26, found with the sign tests) the outline's darkened copies of the continuation: ONE stretched slice each (the
+      // silhouette of a straight continuation is the same). They were n filtered draws per copy = 280 a frame for the icicles
+      // and the low branch: over a second per frame without a graphics card, in every version since round 22
+      if (dark) { ctx.save(); ctx.translate((vb[0] - u0) * k, (v0 - 600) * k + (dy < 0 ? -n * st * k : st * k)); ctx.scale(1, (n * st + h - st) / h); artPart(src, vb[0], v0, vb[2], h, k); ctx.restore(); return; }
+      for (let i = 1; i <= n; i++) { ctx.save(); ctx.translate((vb[0] - u0) * k, (v0 - 600) * k + dy * i * st * k); artPart(src, vb[0], v0, vb[2], h, k); ctx.restore(); } }; // (the slices overlap: no seams)
     const drop = lvl ? Math.max(0, w.ry(o.x0 + (vb[0] + vb[2] - u0) * k) - gy0) : 0; // how far the snow falls away under the far end
     // (round 23) a support that must reach lower snow is one taller column: the art above its shaft row as drawn, the part
     // below (the base) moved down to the snow, the shaft row (A.shaft, a uniform stretch of it) repeated in between
@@ -282,33 +362,7 @@ function drawOver(o, P, t, w, back) { // back: the surroundings only; 'art': the
   const gL = w.ry(L); const gR = w.ry(Rr);
   dzShadow(L, Rr, gy, 1);
   switch (o.look) {
-    case 'rope': {
-      const moor = o.kind === 'mooringline'; const steel = dzBack(P, moor ? [104, 84, 66] : [70, 80, 96]);
-      if (moor) { // a quay crane post on the left, a moored boat's mast on the right (its hull behind the quay edge); the art brings its own posts
-        ctx.fillStyle = steel; if (!art) ctx.fillRect(L - 12, gL - 250, 18, 262); ctx.fillRect(L - 12, gL - 250, 120, 10); ctx.fillRect(L + 96, gL - 250, 4, 60); ctx.fillRect(L - 60, gL - 250, 50, 10); ctx.fillRect(L - 66, gL - 252, 14, 30);
-        ctx.fillStyle = dzBack(P, [60, 70, 84]); ctx.beginPath(); ctx.moveTo(Rr - 40, gR + 14); ctx.lineTo(Rr + 150, gR + 14); ctx.lineTo(Rr + 170, gR - 22); ctx.lineTo(Rr - 56, gR - 22); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = steel; if (!art) { ctx.fillRect(Rr - 4, gR - 300, 8, 290); ctx.fillRect(Rr - 30, gR - 240, 60, 5); }
-      } else { // two lattice lift pylons ((round 26) the lift hut beside the right one is gone: a house on the track plane)
-        if (!art) for (const px of [L, Rr]) { const g = w.ry(px); ctx.fillStyle = steel; ctx.beginPath(); ctx.moveTo(px - 14, g + 12); ctx.lineTo(px - 5, g - 190); ctx.lineTo(px + 5, g - 190); ctx.lineTo(px + 14, g + 12); ctx.closePath(); ctx.fill(); ctx.fillRect(px - 26, g - 196, 52, 8); ctx.fillStyle = snow; ctx.fillRect(px - 27, g - 200, 54, 4); }
-      }
-      if (back) break;
-      // the danger posts in front: striped near their tops, rimmed on the left
-      for (const px of [L, Rr]) { const g = w.ry(px); ctx.fillStyle = dzBody(P, moor ? [110, 84, 64] : [60, 66, 80]); ctx.fillRect(px - 7, g - 158, 14, 170); dzStripes(px - 7, g - 150, 14, 40); dzRim(px - 7, g - 158, g + 10); ctx.fillStyle = snow; ctx.fillRect(px - 9, g - 162, 18, 5); }
-      // the rope: thick and dark, with warning flags along it
-      ctx.strokeStyle = dzBody(P, [40, 40, 50], 0.6); ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); for (let xx = L; xx <= Rr; xx += 12) { const y = o.under(xx) - 3; if (xx === L) ctx.moveTo(xx, y); else ctx.lineTo(xx, y); } ctx.stroke();
-      ctx.strokeStyle = DZ.rim; ctx.lineWidth = 1.5; ctx.beginPath(); for (let xx = L; xx <= Rr; xx += 12) { const y = o.under(xx) - 6.5; if (xx === L) ctx.moveTo(xx, y); else ctx.lineTo(xx, y); } ctx.stroke();
-      for (let xx = L + 26, k = 0; xx < Rr - 16; xx += 30, k++) { const y = o.under(xx); ctx.fillStyle = moor ? ['#d8584a', '#f2d36b', '#5aa0b0'][k % 3] : (k % 2 ? DZ.warnA : DZ.warnB); ctx.beginPath(); ctx.moveTo(xx - 8, y - 1); ctx.lineTo(xx + 8, y - 1); ctx.lineTo(xx, y + 16); ctx.closePath(); ctx.fill(); }
-      if (!moor) { ctx.fillStyle = dzBody(P, [200, 90, 60], 0.2); for (let xx = L + 70; xx < Rr - 50; xx += 110) { const y = o.under(xx); ctx.fillRect(xx - 2, y, 4, 20); ctx.fillRect(xx - 12, y + 18, 24, 4); } } // T-bar hangers
-      break; }
-    case 'girder': { // a little footbridge: stone abutments on both sides, a lattice girder over the track, a handrail
-      if (art) break; // the art: its own column, mirrored at the left end
-      const stone = dzBack(P, [150, 140, 150]); ctx.fillStyle = stone; ctx.beginPath(); ctx.moveTo(L - 70, gL + 12); ctx.lineTo(L - 70, u - th - 4); ctx.lineTo(L, u - th - 4); ctx.lineTo(L, gL + 12); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(Rr, gR + 12); ctx.lineTo(Rr, u - th - 4); ctx.lineTo(Rr + 70, u - th - 4); ctx.lineTo(Rr + 70, gR + 12); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = snow; ctx.fillRect(L - 72, u - th - 8, 74, 5); ctx.fillRect(Rr - 2, u - th - 8, 74, 5);
-      if (back) break;
-      const iron = dzBody(P, [60, 60, 90]); ctx.fillStyle = iron; ctx.fillRect(L, u - th, Rr - L, th); ctx.fillRect(L - 70, u - th - 34, Rr - L + 140, 3); for (let xx = L - 66; xx <= Rr + 66; xx += 22) ctx.fillRect(xx, u - th - 34, 3, 34);
-      ctx.strokeStyle = rgbStr(mixRgb(P.mid, P.dark, 0.2)); ctx.lineWidth = 2; ctx.beginPath(); for (let xx = L + 4; xx < Rr - 10; xx += 22) { ctx.moveTo(xx, u - 9); ctx.lineTo(xx + 11, u - th + 3); ctx.lineTo(xx + 22, u - 9); } ctx.stroke();
-      dzStripes(L, u - 8, Rr - L, 8); dzRim(L, u - th, u); ctx.fillStyle = snow; ctx.fillRect(L - 3, u - th - 4, Rr - L + 6, 4);
-      break; }
+    // (round 26, M2-A) the rope (lift rope, mooring line), girder and balcony looks are gone from here: those four kinds are grind pieces (drawGrind, drawHz2Art)
     case 'stalactite': { // a lower piece of the cave roof over the track, a thick ice column hanging from it
       const top = art ? gy - 306 : Math.min(gy - 470, u - 210); const roof = dzBack(P, [40, 50, 80]); ctx.fillStyle = roof; ctx.beginPath(); ctx.moveTo(L - 120, top - 120); ctx.lineTo(Rr + 120, top - 120); ctx.lineTo(Rr + 90, top - 20); ctx.lineTo(Rr + 30, top + 10); ctx.lineTo(L - 30, top + 10); ctx.lineTo(L - 100, top - 30); ctx.closePath(); ctx.fill();
       if (back) break;
@@ -346,21 +400,6 @@ function drawOver(o, P, t, w, back) { // back: the surroundings only; 'art': the
       if (back) break;
       ctx.fillStyle = dzBody(P, [150, 70, 56], 0.4); ctx.beginPath(); ctx.moveTo(L, u); ctx.lineTo(Rr - 10, u + 2); ctx.lineTo(Rr + 10, u - th - 30); ctx.lineTo(Rr - 30, u - th - 20); ctx.lineTo(L + 16, u - th); ctx.closePath(); ctx.fill();
       ctx.fillStyle = rgbStr(P.dark, 0.35); ctx.fillRect(L + 4, u - 12, Rr - L - 14, 4); dzStripes(L + 2, u - 7, Rr - L - 14, 7); dzRim(L, u - th + 2, u); ctx.fillStyle = snow; ctx.fillRect(L + 14, u - th - 4, Rr - L - 20, 5); break; }
-    case 'balcony': { // a whole house front on the right, the low balcony jutting out over the track
-      if (art) { // (round 23) the art brings the house's corner strip; the house itself goes on downhill behind it: a facade in the
-        // wall's colours, three storeys, shuttered windows like the art's, a cornice and a tiled roof
-        const g0 = w.ry(L); const hx0 = L + 186; const hw = 430; const roof = g0 - 340; const wallC = rgbStr(mixRgb(mixRgb([222, 150, 128], P.deep, 0.18), P.mid, 0.12));
-        ctx.fillStyle = wallC; ctx.beginPath(); ctx.moveTo(hx0, roof); ctx.lineTo(hx0 + hw, roof); ctx.lineTo(hx0 + hw, w.ry(hx0 + hw) + 12); for (let xx = hx0 + hw; xx >= hx0; xx -= 40) ctx.lineTo(xx, w.ry(xx) + 12); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = rgbStr(mixRgb([170, 90, 70], P.deep, 0.25)); ctx.fillRect(hx0 - 6, roof - 14, hw + 12, 14); ctx.fillStyle = rgbStr(mixRgb([150, 70, 52], P.deep, 0.3)); ctx.beginPath(); ctx.moveTo(hx0 - 10, roof - 14); ctx.lineTo(hx0 + hw + 10, roof - 14); ctx.lineTo(hx0 + hw - 30, roof - 56); ctx.lineTo(hx0 + 30, roof - 56); ctx.closePath(); ctx.fill(); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(hx0 + 26, roof - 60, hw - 52, 5);
-        const shut = rgbStr(mixRgb([70, 110, 100], P.deep, 0.3)); const glass = rgbStr(mixRgb([60, 60, 80], P.deep, 0.3));
-        for (let r2 = 0; r2 < 3; r2++) for (let c2 = 0; c2 < 4; c2++) { const wx = hx0 + 90 + c2 * 88; const wy = roof + 36 + r2 * 104; if (r2 === 2 && c2 === 1) { ctx.fillStyle = rgbStr(mixRgb([90, 60, 50], P.dark, 0.3)); ctx.fillRect(wx, w.ry(wx) - 92, 40, 92); continue; } if (wy + 56 > w.ry(wx) - 10) continue; ctx.fillStyle = glass; ctx.fillRect(wx + 8, wy, 26, 52); ctx.fillStyle = shut; ctx.fillRect(wx, wy, 8, 52); ctx.fillRect(wx + 34, wy, 8, 52); ctx.fillStyle = rgbStr(mixRgb(P.snowTop, [230, 200, 190], 0.3)); ctx.fillRect(wx - 4, wy + 52, 50, 5); }
-        break; }
-      const wall = dzBack(P, [214, 150, 120]); const hx = Rr - 8; const gH = Math.max(gR, w.ry(hx + 210)); ctx.fillStyle = wall; ctx.fillRect(hx, u - 330, 210, gH - u + 342); ctx.fillStyle = dzBack(P, [150, 90, 70]); ctx.fillRect(hx - 8, u - 342, 226, 14);
-      ctx.fillStyle = rgbStr(mixRgb([60, 70, 90], P.dark, 0.3)); for (let r2 = 0; r2 < 3; r2++) for (let c2 = 0; c2 < 3; c2++) if (!(r2 === 2 && c2 === 0)) ctx.fillRect(hx + 24 + c2 * 64, u - 300 + r2 * 96, 30, 50); ctx.fillStyle = rgbStr(mixRgb([90, 60, 50], P.dark, 0.3)); ctx.fillRect(hx + 84, gR - 80, 40, 92);
-      if (back) break;
-      ctx.fillStyle = dzBody(P, [150, 96, 70], 0.38); ctx.fillRect(L, u - 14, Rr - L + 8, 14); for (let xx = L; xx < Rr; xx += 9) { ctx.fillStyle = MOSAIC[(hash(xx * 0.3) * MOSAIC.length) | 0]; ctx.fillRect(xx, u - 12, 8, 4); }
-      ctx.strokeStyle = dzBody(P, [40, 34, 50], 0.5); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(L, u - 14); ctx.lineTo(L, u - th - 14); ctx.lineTo(Rr, u - th - 14); for (let xx = L + 10; xx < Rr; xx += 12) { ctx.moveTo(xx, u - 14); ctx.lineTo(xx, u - th - 14); } ctx.stroke();
-      ctx.fillStyle = rgbStr(mixRgb([90, 130, 80], P.dark, 0.3)); ctx.beginPath(); ctx.arc(L + 30, u - th - 16, 10, 0, TAU); ctx.arc(L + 80, u - th - 18, 12, 0, TAU); ctx.fill(); dzStripes(L, u - 6, Rr - L, 6); dzRim(L, u - th - 14, u); ctx.fillStyle = snow; ctx.fillRect(L - 2, u - th - 17, Rr - L, 4); break; }
   }
 }
 // (round 26: the source uphill of a rolling thing (a cornice, a log stack, a barrel rack, a scree chute, a lava vent) is no

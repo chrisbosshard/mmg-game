@@ -40,5 +40,7 @@ const SEEDS = Number(process.argv[2] || 40); const B = ['zurich', 'alps', 'caver
   await b.close(); srv.close();
   // (round 21) every hazard kind stands out from what is behind it in its own scene (tests/contrast.js)
   const C = await require('./contrast').run(''); assert.deepStrictEqual(C.bad.map((q) => q.size + ' ' + q.kind), [], 'hazards below the contrast threshold'); assert.deepStrictEqual(C.missing.map((q) => q.size + ' ' + q.kind), [], 'new kinds not measured'); assert.deepStrictEqual(C.errs, []);
+  // (round 26, M2 part O) and the warning sign stands out from what is behind it and from the snow, in every scene
+  const Wn = await require('./contrast').runWarn(''); assert.deepStrictEqual(Wn.bad.map((q) => q.size + ' ' + q.scene), [], 'warning sign below the contrast threshold'); assert.deepStrictEqual(Wn.missing.map((q) => q.size + ' ' + q.scene), [], 'warning sign not measured'); assert.deepStrictEqual(Wn.errs, []);
   console.log('audit OK');
 })().catch((e) => { console.error('FAIL', e.message); process.exit(1); });

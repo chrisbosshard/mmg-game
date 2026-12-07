@@ -313,16 +313,28 @@ window.GAME_CONFIG = (function () {
       } },
       // Barcelona: the client's flat SVG set (1672 wide, empty space trimmed via the viewBox). Back to front: the far hills
       // (pale, sun glow), the code-drawn sea, the basilica rising out of the roofscape (drawn just behind the city strip,
-      // whose roofs hide its foot), the city with mist at its foot, the pavilion on the near plane (a second landmark, placed
-      // so it never overlaps the basilica on screen), sparse palms, then the foreground silhouettes
+      // whose roofs hide its foot), the city with mist at its foot (round 26: and two nearer, lower rows of it), the pavilion
+      // on the near plane (a second landmark, placed so it never overlaps the basilica on screen), sparse palms, then the
+      // foreground silhouettes
       barcelona: { art: {
         layers: [
           { src: ['art/barcelona/hills-a.svg', 'art/barcelona/hills-b.svg'], painter: 'barcelona.hills', depth: 0.015, bottom: 0.545, height: 0.2, gap: [0, 0], fog: 0.5, sunGlow: 0.45 },
           { painter: 'barcelona.sea', depth: 0.03, bottom: 0.53, height: 0.1 },
           { src: 'art/barcelona/basilica.svg', painter: 'barcelona.sagrada', depth: 0.068, bottom: 0.645, height: 0.27, mode: 'once', at: 0.62, fog: 0.3 },
           { src: ['art/barcelona/city-a.svg', 'art/barcelona/city-b.svg'], painter: 'barcelona.city', depth: 0.07, bottom: 0.655, height: 0.18, gap: [0, 0], fog: 0.4, fogFloor: true },
+          // [M2-H] (round 26, the client: "too much fog, a bit more city") the city carries on down towards the slope: two more
+          // rows of the delivered city strip, each nearer (its own parallax), lower and a little larger, pale in the
+          // morning haze (haze) with thinner mist at the foot (fog). They use city-a only, every second copy mirrored
+          // (seamless: a mirrored copy still fills its slot edge to edge): city-b holds the sail-shaped tower, which stays
+          // a single landmark in the first row. The floor of mist under the first row stays behind them: where the view
+          // rides high or pulls back, roofs show instead of a blank band. The second row ends where the pavilion and the
+          // palms stand (they keep their feet in its mist); the third begins just under their feet and is nearer than
+          // they are (listed after the palms: the lower town below the promenade), mostly behind the snow in the
+          // ordinary riding view.
+          { src: ['art/barcelona/city-a.svg'], painter: 'barcelona.city', depth: 0.1, bottom: 0.81, height: 0.21, gap: [0, 0], mirror: true, seamless: true, haze: 0.42, fog: 0.3 },
           { src: 'art/barcelona/pavilion.svg', painter: 'barcelona.park', depth: 0.2, bottom: 0.75, height: 0.28, mode: 'once', at: 0.12, fog: 0.15 },
-          { src: ['art/barcelona/palms.svg#palm-tall', 'art/barcelona/palms.svg#palm-medium', 'art/barcelona/palms.svg#shrub', 'art/barcelona/palms.svg#palm-small'], painter: 'barcelona.palms', depth: 0.3, bottom: 0.79, height: 0.24, gap: [1800, 4600], fog: 0.12 }
+          { src: ['art/barcelona/palms.svg#palm-tall', 'art/barcelona/palms.svg#palm-medium', 'art/barcelona/palms.svg#shrub', 'art/barcelona/palms.svg#palm-small'], painter: 'barcelona.palms', depth: 0.3, bottom: 0.79, height: 0.24, gap: [1800, 4600], fog: 0.12 },
+          { src: ['art/barcelona/city-a.svg'], painter: 'barcelona.city', depth: 0.34, bottom: 1.1, height: 0.26, gap: [0, 0], mirror: true, seamless: true, haze: 0.3, fog: 0.22 } // [M2-H] the third row
         ],
         foreground: [
           { src: 'art/barcelona/foreground.svg#palm', painter: 'fg.palm', depth: 1.4, bottom: 1.03, height: 0.85, weight: 0.35 },
@@ -358,6 +370,10 @@ window.GAME_CONFIG = (function () {
     // Slow machines: while a ride stays under ~43 frames a second, the game lowers its drawing resolution step by step
     // (never below the screen's plain resolution). false = always draw at full resolution.
     adaptiveResolution: true,
+
+    // [M2-O] (round 26) A small pulsing warning sign (a red triangle with a white "!") floats over every piece that ends
+    // the run, in addition to its red rim. false = the rim only.
+    obstacleWarning: true,
 
     // How the picture is drawn. 'auto': in any browser with a real graphics card (its WebGL names a hardware renderer)
     // the terrain, rails, structures and hazards are drawn from cached tiles, which is what a graphics card is fast at;

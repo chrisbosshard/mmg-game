@@ -82,7 +82,7 @@ function sanitizeLayer(L, fg, variant) {
     depth: fg ? num(L.depth, 1.4, 1.01, 3) : num(L.depth, 0.1, 0.001, 0.99),
     bottom: num(L.bottom, fg ? 1 : 0.62, 0, 1.2), height: num(L.height, 0.2, 0.01, 2),
     at: num(L.at, 0.35, 0, 1), haze: num(L.haze, 0, 0, 1), fog: num(L.fog, 0, 0, 1), fogFloor: L.fogFloor === true, fogFloorH: num(L.fogFloorH, 0, 0, 20), sunGlow: num(L.sunGlow, 0, 0, 1), shade: num(L.shade, 0, 0, 1), fadeBase: num(L.fadeBase, 0, 0, 0.6), weight: num(L.weight, 0, 0, 1),
-    mirror: L.mirror === true, butt: L.butt === true, around: !fg && L.around === true, reflect: L.reflect === true, glow: L.glow === true, light: L.light === true, pair: L.pair === true,
+    mirror: L.mirror === true, seamless: L.seamless === true /* [M2-H] was dropped here, so the mirrored city rows never took the edge-to-edge path: a 2 px line of mist at every join */, butt: L.butt === true, around: !fg && L.around === true, reflect: L.reflect === true, glow: L.glow === true, light: L.light === true, pair: L.pair === true,
     screenHeight: L.heightOf === 'screen', hang: !fg && L.hang === true, quay: fg ? 0 : num(L.quay, 0, 0, 0.05), top: num(L.top, 0, -0.5, 0.5)
   };
 }

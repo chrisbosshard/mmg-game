@@ -152,5 +152,53 @@ const PORT = 8520; const GAME_SECONDS = Number(process.env.SECONDS || 300);
     } else console.log(`ok ${scene} with debug.artBitmap false (the old way): ${scaled.length} pictures scaled, none empty`);
     assert.deepStrictEqual(fa.errors, []); await fa.ctx.close();
   }
+  // (round 26, second milestone, part H) Barcelona: two more rows of the delivered city strip under the skyline. With
+  // only the backdrop drawn (no slope, rider, weather, foreground or interface), the same frozen moment is rendered
+  // without the two rows (taken out through the config) and with them, at 1280x720 and 390x844. In each row's band:
+  //   present: the picture changes over most of the band's width;
+  //   hazed: where a row stands it stays light against the mist it replaced (median brightness >= 0.7 of the mist's, the
+  //     darkest twentieth >= 0.5: no hard, dark block of town low in the view), the row further back not the harder one;
+  //   no seams: no column of the band is left as it was (mist showing through) between columns that changed.
+  // The obstacles that stand in front of the rows (planter, balcony railing) keep their edge contrast: tests/contrast.js.
+  {
+    const OFF = "window.GAME_CONFIG.biomes.barcelona.art.layers = window.GAME_CONFIG.biomes.barcelona.art.layers.filter((L) => !(L.painter === 'barcelona.city' && L.depth !== 0.07));";
+    const rowsCfg = await page.evaluate(() => window.GAME_CONFIG.biomes.barcelona.art.layers.filter((L) => L.painter === 'barcelona.city').map((L) => ({ depth: L.depth, bottom: L.bottom, height: L.height, haze: L.haze || 0 })));
+    assert.strictEqual(rowsCfg.length, 3, 'Barcelona has three rows of the city strip: ' + JSON.stringify(rowsCfg)); assert.ok(rowsCfg[0].depth < rowsCfg[1].depth && rowsCfg[1].depth < rowsCfg[2].depth && rowsCfg[1].haze > rowsCfg[2].haze && rowsCfg[2].haze > 0, 'each row nearer and less hazed than the one behind: ' + JSON.stringify(rowsCfg));
+    // the layers that stand in front of the first row (pavilion, palms) are left out of both frames by their place in the
+    // draw order ('L<i>'): a layer's sideways offset carries over from the title screen's demo ride, so it differs from
+    // load to load, and a palm that has moved between the two frames would be measured as town. Without them the frame
+    // without the rows is plain mist in both bands, whatever the offsets.
+    const order = await page.evaluate(() => window.__mmgDebug.backdrop().layers.filter((L) => L.key.indexOf('barcelona:') === 0 && L.key.indexOf(':fg') < 0).map((L) => ({ depth: L.depth, city: L.painter === 'barcelona.city' })));
+    const inFront = (withRows) => order.slice().sort((p, q) => p.depth - q.depth).filter((L) => withRows || !L.city || L.depth === rowsCfg[0].depth).map((L, i) => (!L.city && L.depth > rowsCfg[0].depth ? 'L' + i : '')).filter(Boolean).join(',');
+    assert.ok(inFront(true).split(',').length >= 2 && inFront(false).split(',').length === inFront(true).split(',').length, 'the layers in front of the first row, with and without the two rows: ' + inFront(true) + ' / ' + inFront(false));
+    for (const [w, h] of [[1280, 720], [390, 844]]) {
+      const grab = async (patch, skipL, sizes) => { const f = await openGame(b, PORT, { debug: { autopilot: 'safe', timeScale: 1, startBiome: 'barcelona', seed: 5, freezeAt: 2.5, skip: 'world,fg,weather,ui,particles,' + skipL }, viewport: { width: w, height: h }, touch: w < h, configPatch: patch });
+        await startRide(f.page); await until(f.page, (q) => q.screen === 'ride' && q.t >= 2.49, { ms: 20000, label: 'the frozen Barcelona frame' }); await f.page.waitForFunction((n) => { const a = window.__mmgDebug.artState(); return a.list.filter((q) => q.src.includes('/barcelona/city-') && q.scaled > 0).length >= 2 && a.list.some((q) => q.src.includes('/barcelona/city-a') && q.scaled >= n); }, sizes, { timeout: 20000, polling: 250 });
+        await f.page.addStyleTag({ content: 'body * { visibility: hidden !important } canvas { visibility: visible !important }' }); // the page's own boxes (the hint line fades in and out by the clock and lies in the third row's band on a phone) are not the backdrop
+        let png = null; for (let k = 0; k < 8; k++) { await f.page.waitForTimeout(400); const p2 = await f.page.screenshot(); if (png && p2.equals(png)) break; png = p2; } // until two shots in a row are the same: every strip in its final size
+        const px = await f.page.evaluate(async (b64) => { const im = new Image(); im.src = 'data:image/png;base64,' + b64; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); return Array.from(x.getImageData(0, 0, c.width, c.height).data); }, png.toString('base64'));
+        assert.deepStrictEqual(f.errors, []); await f.ctx.close(); return px; };
+      const before = await grab(OFF, inFront(false), 1); const after = await grab('', inFront(true), 3);
+      const at = (px, x, y) => { const o = (y * w + x) * 4; return [px[o], px[o + 1], px[o + 2]]; }; const dist = (p, q) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]);
+      const V = Math.min(h, 1.4 * w); const hy = h > w ? 0.5 * h : 0.6 * h; const yOf = (f) => Math.round(hy + (f - 0.6) * V); // a layer's line on the screen (as 70-backdrop.js places it)
+      const report = [];
+      for (const [name, L] of [['row 2', rowsCfg[1]], ['row 3', rowsCfg[2]]]) {
+        const y1 = Math.min(h - 2, yOf(L.bottom) - Math.round(0.02 * V)); const y0 = Math.max(0, yOf(L.bottom - L.height * 0.45)); if (y1 - y0 < 12) { report.push(`${name}: under the view at this size`); continue; } // the band: the lower part of the strip, where every tile has houses (above the mist at its foot)
+        const changed = []; let sumAfter = 0; let nA = 0; for (let x = 0; x < w; x++) { let n = 0; for (let y = y0; y < y1; y++) { const d = dist(at(after, x, y), at(before, x, y)); if (d > 12) { n++; sumAfter += d; nA++; } } changed.push(n / (y1 - y0)); }
+        const present = changed.filter((v) => v > 0.3).length / w; const seams = []; for (let x = 3; x < w - 3; x++) if (changed[x] < 0.04 && changed[x - 3] > 0.3 && changed[x + 3] > 0.3) seams.push(x);
+        const lum = (p) => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; const ratios = []; for (let x = 0; x < w; x += 2) for (let y = y0; y < y1; y += 2) { const q = at(before, x, y); const p = at(after, x, y); if (dist(p, q) > 12) ratios.push(lum(p) / Math.max(1, lum(q))); } ratios.sort((p, q) => p - q);
+        const dark = ratios.length ? ratios[Math.floor(ratios.length * 0.05)] : 1; const mid = ratios.length ? ratios[ratios.length >> 1] : 1; // brightness of the town against the mist it replaced (1 = as light as the mist)
+        const mean = nA ? sumAfter / nA : 0; L.mean = mean; report.push(`${name}: changed over ${(present * 100).toFixed(0)} % of the width, mean difference to the mist ${mean.toFixed(0)} of 765, brightness against the mist median ${mid.toFixed(2)} / darkest twentieth ${dark.toFixed(2)}, seam columns ${seams.length}`);
+        assert.ok(mid >= 0.7 && dark >= 0.5, `${w}x${h} Barcelona ${name} stays light (hazed): brightness against the mist median ${mid.toFixed(2)} (>= 0.7), darkest twentieth ${dark.toFixed(2)} (>= 0.5)`);
+        assert.ok(present >= 0.9, `${w}x${h} Barcelona ${name} is drawn across the view: ${(present * 100).toFixed(0)} % of the columns changed`);
+        assert.deepStrictEqual(seams, [], `${w}x${h} Barcelona ${name}: columns where the mist shows through between the strips`);
+        assert.ok(mean > 14 && mean < 150, `${w}x${h} Barcelona ${name} reads as hazed town (not invisible, not a hard dark block): mean difference to the mist ${mean.toFixed(0)}`);
+      }
+      // ordered: the row further back is not the harder one (the two bands stand in different mist, so with a margin; the
+      // order of the haze settings themselves is checked above)
+      if (rowsCfg[1].mean != null && rowsCfg[2].mean != null) assert.ok(rowsCfg[1].mean < rowsCfg[2].mean * 1.15, `${w}x${h}: the second row (${rowsCfg[1].mean.toFixed(0)}) is not harder than the third, nearer one (${rowsCfg[2].mean.toFixed(0)})`);
+      console.log(`ok Barcelona city rows ${w}x${h}: ` + report.join('; ')); rowsCfg.forEach((L) => { delete L.mean; });
+    }
+  }
   await b.close(); srv.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

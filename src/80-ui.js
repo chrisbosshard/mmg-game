@@ -464,6 +464,8 @@ function frame() {
   clock += dt;
   const frozen = Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt); // test-only: stop the simulation for matched screenshots
   const running = !frozen && !still && App.screen !== 'pause' && !(App.screen === 'ride' && App.paused);
+  const lock = Number(DBG.lockstep) > 0 && run && !demo ? Math.min(16, Math.round(Number(DBG.lockstep))) : 0; // [M2-D] test-only: exactly this many fixed steps per drawn frame (game time between two frames fixed, whatever the machine's frame rate; tests/camera.js reads the camera once a frame)
+  if (running && lock) { for (let i = 0; i < lock; i++) { if (Number(DBG.freezeAt) > 0 && run.t >= Number(DBG.freezeAt)) break; step(STEP); } acc = 0; } else
   if (running) { acc += dt * (Number(DBG.timeScale) > 0 ? clamp(Number(DBG.timeScale), 0.25, 8) : 1); let n = 0; while (acc >= STEP && n < 200) { if (Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt)) { acc = 0; break; } step(STEP); acc -= STEP; n++; } if (n >= 200) acc = 0; }
   shake = Math.max(0, shake - dt * 30);
   // (round 25) behind the snow sheet (roster, charity, leaderboard: 97 % opaque) the demo is drawn 10 times a second
@@ -544,7 +546,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
     return { v0: Math.round(v0), vRel: Math.round(vRel), held: T, tuck, groundedAtRelease: ground, air: +(run.t - ta + 2 / 120).toFixed(3), clr: Math.round(R.clr || 0), crashed: R.crashed, onSlope: shape(vRel), cap: Math.round(softCapAt(R.x)) }; },
   giants: () => (world ? world.haz2.filter((o) => o.giant).map((o) => ({ kind: o.kind, fam: o.fam, st: o.st, x: Math.round(o.x), xs: o.xs, xe: o.xe && Math.round(o.xe), trigX: o.trigX && Math.round(o.trigX), t: +(o.t || 0).toFixed(3), z: o.z, gone: !!o.gone, smashed: !!o.smashed, easy: o.easy, vb: o.vb && Math.round(o.vb), dx: R ? Math.round(o.x - R.x) : null })) : []), // (round 22)
   stepSync: (n, fn) => { const out = []; for (let i = 0; i < n; i++) { step(STEP); if (fn) { const q = (0, eval)('(' + fn + ')')(R, world, { Pilot, run, cam }); if (q) out.push(q); } if (R.crashed) break; } return { t: run.t, crashed: R.crashed, kind: R.crashKind, x: R.x, s: R.s, out }; }, // (round 22, tests) step the simulation synchronously // (round 22, tests) scripted brake-then-jump trials against the first rolling hazard
-  hz2Info: () => (world ? world.haz2.filter((o) => (o.x1 || o.x) > R.x - 200).slice(0, 4).map((o) => ({ kind: o.kind, art: !!o.art, span: o.x1 != null ? Math.round(o.x1 - o.x0) : null, r: o.r || null, hh: o.hh || null, ww: o.ww || null, under: o.under ? Math.round(world.ry(o.level ? o.x0 : o.x) - o.under(o.level ? o.x0 : o.x)) : null })) : []), obstArtDrawn: () => Art.stats.obstArt || 0, // (round 21)
+  hz2Info: () => (world ? world.haz2.filter((o) => (o.x1 || o.x) > R.x - 200).slice(0, 4).map((o) => ({ kind: o.kind, art: !!o.art, span: o.x1 != null ? Math.round(o.x1 - o.x0) : null, sec: o.n ? Math.round((o.x1 - o.x0) / o.n) : null, n: o.n || null, r: o.r || null, hh: o.hh || null, ww: o.ww || null, under: o.under ? Math.round(world.ry(o.level ? o.x0 : o.x) - o.under(o.level ? o.x0 : o.x)) : null })) : []), obstArtDrawn: () => Art.stats.obstArt || 0, // (round 21)
   setBrake: (on) => { Pilot.brake = !!on; }, // (round 21, tests) the autopilot brakes while set
   patX: () => (world ? world.patX.slice() : []),
   // (round 26) every post of the big jumps (banner gates, poles, masts, flags, boards) and of the speed gates: where its foot
@@ -566,6 +568,34 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
       paths: w.paths.filter((p) => In(p.bx0 + p.ox, p.bx1 + p.ox)).map((p) => ({ k: p.kind, x0: Math.round(p.bx0 + p.ox), x1: Math.round(p.bx1 + p.ox) })),
       cons: w.cons.filter((q) => In(q.x0, q.x1)).map((q) => ({ x: Math.round(q.x), type: q.type, from: q.from, to: q.to })),
       boosts: w.boosts.filter((q) => In(q.x0, q.x1)).map((q) => ({ x0: Math.round(q.x0), x1: Math.round(q.x1) })) }; },
+  // [M2-O] the warning signs the last frame drew (world x, y of the foot, size in screen px, at rest or pulsing), and the
+  // check against the hazard records the bots and the fairness monitor steer by (world.hz): every run-ending piece whose
+  // marked spot is in view has a sign, no sign belongs to anything else, none sits on a heart, none is larger than allowed
+  warns: () => WARN.list.map((q) => Object.assign({}, q)),
+  warnCheck: () => { if (!world || !R || !cam) return null; const w = world; const s = cam.s; const vx0 = cam.x - W / 2 / s + 30; const vx1 = cam.x + W / 2 / s - 30; const L = WARN.list; const used = new Set(); const T = { x: 0, y: 0 };
+    const out = { on: WARN.on, n: L.length, want: 0, rest: L.filter((g) => g.rest).length, zoom: s / baseScale(), missing: [], extra: [], onHeart: [], big: [], kinds: {} };
+    const take = (o, ax, must) => { const i = L.findIndex((g, j) => !used.has(j) && g.kind === o.kind && Math.abs(g.x - ax) < 40); if (i >= 0) { used.add(i); out.kinds[o.kind] = (out.kinds[o.kind] || 0) + 1; } if (must) { out.want++; if (i < 0) out.missing.push({ kind: o.kind, x: Math.round(ax), dx: Math.round(ax - R.x) }); } };
+    const seen = new Set();
+    for (const q of w.hz) { if (q.type !== 'obs' && q.type !== 'over') continue; const o = q.ref; if (!o || seen.has(o) || o.smashed || o.gone) continue; seen.add(o); let ax;
+      if (o.giant) { if (o.st === 'wait' || R.x > o.x + o.r) continue; ax = o.x; } else if (o.fam === 'over') { if (R.x > o.x1) continue; ax = o.x0 + 14; } else if (o.fam === 'grind') { if (R.x > o.x0 + 20) continue; ax = o.x0 - 14; }
+      else if (o.fam === 'roll') { if (!o.rel || o.passed) continue; ax = o.x; } else if (o.fam === 'timed') { if (R.x > o.x + o.ww) continue; ax = o.x; } else { if (R.x > o.x + o.w * 0.5) continue; ax = o.x; }
+      take(o, ax, ax > vx0 && ax < vx1); }
+    for (const o of w.haz2) if (o.giant && o.fam === 'chase' && o.st === 'roll' && !o.smashed) take(o, o.x, false); // (a chasing giant has no hazard record: its sign is allowed, not demanded)
+    L.forEach((g, j) => { if (!used.has(j)) out.extra.push({ kind: g.kind, x: Math.round(g.x) }); const ws = g.size / s; if (g.size > Math.max(WARN.min, Math.min(WARN.max, WARN.head * s)) * 1.02 + 0.5) out.big.push({ kind: g.kind, size: +g.size.toFixed(1) });
+      for (const h of w.hearts) { if (h.taken) continue; w.heartPos(h, T); if (Math.abs(T.x - g.x) < ws / 2 + 8 && T.y > g.y - ws - 8 && T.y < g.y + 8) { out.onHeart.push({ kind: g.kind, x: Math.round(g.x) }); break; } } });
+    return out; },
+  // [M2-O] the contrast of the warning signs in this frame: rendered with and without them (no halo); over the sign's red body
+  // (the pixels that changed and are red), the colour difference (CIE76 delta E) to what is behind it at the same pixel; and
+  // the sign's red against the scene's snow colours
+  warnContrast: () => { const cw = canvas.width; const ch = canvas.height; const g = canvas.getContext('2d'); const t = run ? run.t : 0;
+    HIDE.noGlow = true; render(1, 0, t); const A = g.getImageData(0, 0, cw, ch).data.slice(); const signs = WARN.list.length; const rest = WARN.list.filter((q) => q.rest).length; WARN.off = true; render(1, 0, t); const B = g.getImageData(0, 0, cw, ch).data; WARN.off = false; HIDE.noGlow = false; render(1, 0, t);
+    const lab = (r0, g0, b0) => { const f = (c) => { c /= 255; return c > 0.04045 ? Math.pow((c + 0.055) / 1.055, 2.4) : c / 12.92; }; const r = f(r0); const gg = f(g0); const b = f(b0);
+      let X = (r * 0.4124 + gg * 0.3576 + b * 0.1805) / 0.95047; let Y = r * 0.2126 + gg * 0.7152 + b * 0.0722; let Z = (r * 0.0193 + gg * 0.1192 + b * 0.9505) / 1.08883; const q = (v) => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116); X = q(X); Y = q(Y); Z = q(Z); return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)]; };
+    const dE = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); const d = []; let px = 0; let white = 0; const n = cw * ch;
+    for (let i = 0; i < n; i++) { const o = i * 4; if (Math.abs(A[o] - B[o]) + Math.abs(A[o + 1] - B[o + 1]) + Math.abs(A[o + 2] - B[o + 2]) <= 60) continue; px++;
+      if (A[o] > 200 && A[o + 1] > 200 && A[o + 2] > 200) white++; if (A[o] > 170 && A[o + 1] < 120 && A[o + 2] < 100) d.push(dE(lab(A[o], A[o + 1], A[o + 2]), lab(B[o], B[o + 1], B[o + 2]))); }
+    d.sort((p, q) => p - q); const at = (f) => (d.length ? +d[Math.min(d.length - 1, Math.floor(d.length * f))].toFixed(1) : 0); const P = Backdrop.P; const red = lab(232, 69, 44);
+    return { signs, rest, px, red: d.length, white, med: at(0.5), p20: at(0.2), min: at(0), snowTop: P && P.snowTop ? +dE(red, lab(P.snowTop[0], P.snowTop[1], P.snowTop[2])).toFixed(1) : null, snowHi: P && P.snowHi ? +dE(red, lab(P.snowHi[0], P.snowHi[1], P.snowHi[2])).toFixed(1) : null }; },
   // (round 19) the camera and the rider this frame, for tests/camera.js
   cam: () => (R && cam && run ? { dbgF: cam.dbgF, vy: cam.vy, refV: cam.refV, gy: world ? world.ground(R.x) : null, lpx: R.lp ? R.lp.x : null, lpy: R.lp ? R.lp.y : null, dbg: cam.dbg, sr: cam.sr, dir: cam.dir, t: run.t, s: cam.s, x: cam.x, y: cam.y, W, H, rx: R.x, ry: R.y, g: R.grounded, att: !!R.att, st: !!(R.att && R.att.p.st) || !!(world && world.structs.some((q) => R.x > q.x0 && R.x < q.xEnd + 60)), loop: !!(R.att && R.att.p.mode === 'loop'), loopNear: !!cam.loopNear, chase: (cam.chaseK || 0) > 0.01, lp: !!cam.landPan, big: !!cam.big, air: R.airT, cr: R.crashed, scr: run && App.screen === 'ride' } : null),
   profile: (x0, x1, step) => { const out = []; for (let x = x0; x <= x1; x += step || 20) out.push([Math.round(x), +world.ry(x).toFixed(1), +world.slope(x).toFixed(3), world.gapAt(x) ? world.gapAt(x).kind : '']); return { out, pts: world.pts.filter((p) => p.x >= x0 - 400 && p.x <= x1 + 200).map((p) => [Math.round(p.x), Math.round(p.y), p.m == null ? null : +p.m.toFixed(3), p.fixed]) }; },
@@ -782,6 +812,10 @@ function jumpTable(o) {
     rows.push(...giantRows()); // (round 22) the giant rollers
     for (const kind in HZ2) {
       const d = HZ2[kind]; if (d.giant) continue; if (d.fam === 'over') { for (const m of [0, 0.22]) { const head = 58 / Math.sqrt(1 + m * m); const margin = OVER_H - head; const apex = PHYS.jumpV * PHYS.jumpV / (2 * G0) + head; rows.push({ biome: '*', kind, type: 'over', slope: m, headroom: Math.round(margin), jumpHead: Math.round(apex), ok: margin >= 30 && apex > OVER_H + 20 }); } continue; }
+      // [M2-A] a grind piece: its front face is jumped like an obstacle (the rows below, type 'grind': a rect of the face's height and
+      // width); here the top itself: no higher than the face the bots and the monitor work with, no higher than a bench (66 px), and
+      // under the apex of a plain jump at the slowest speed a rider can have (the brake floor) with 0.4 rider heights to spare
+      if (d.fam === 'grind') { const G = GRIND[kind]; const vs = Math.min(...speeds.map((q) => q[1])); const apex = Math.pow(jv * jumpScale(vs), 2) / (2 * G0); rows.push({ biome: '*', kind, type: 'grindTop', top: G.top, face: d.hh, v: Math.round(vs), apex: Math.round(apex), ok: G.top <= d.hh && d.hh <= 66 && apex >= G.top + 0.4 * RH }); }
       const h = d.fam === 'roll' ? d.r * 2 : d.hh; const wv = d.fam === 'roll' ? d.r * 2 : d.ww; const fake = { kind: 'k', x: 0, h, w: wv, shape: d.fam === 'roll' ? 'ellipse' : 'rect', hitW: 0.95 };
       for (const [sn, v0] of speeds) for (const m of [0.13, 0.22]) {
         const v = d.fam === 'roll' ? v0 * (1 - ROLL.k) : v0; let first = null; let lastOk = null; const res = [];
@@ -851,6 +885,7 @@ function refObj(type, key) { const w = world; if (type === 'haz2') return w.haz2
 function refBox(type, o) { const w = world;
   if (type === 'haz2') { // (round 21) the hazard with its surroundings (they reach out ~220 px)
     if (o.fam === 'over') { const gy = Math.min(w.ry(o.x0 - 150), w.ry(o.x1 + 150), w.ry(o.x)); const gb = Math.max(w.ry(o.x0 - 150), w.ry(o.x1 + 230)); const top = o.look === 'stalactite' ? gy - 620 : o.look === 'branch' ? gy - 520 : o.look === 'balcony' ? gy - OVER_H - 360 : o.look === 'overhang' ? gy - OVER_H - 300 : o.rope ? gy - 320 : gy - OVER_H - (o.th || 30) - 60; return [o.x0 - (o.look === 'pergola' ? 170 : 110), top, o.x1 + (o.look === 'balcony' || o.look === 'overhang' ? 240 : o.look === 'pergola' || o.rope ? 180 : 110), gb + 16]; }
+    if (o.fam === 'grind') { const gy = Math.min(w.ry(o.x0 - 200), w.ry(o.x)); return [o.x0 - 200, gy - 260, o.x1 + 200, w.ry(o.x1 + 200) + 18]; } // [M2-A] the whole piece: front face, top, far end
     if (o.fam === 'roll') { const gy = w.ry(o.x); return [o.x - 200, gy - 180, o.x + o.r + 80, w.ry(o.x + o.r + 80) + 22]; } // (round 26: round the thing itself; it has no heap)
     const gy = w.ry(o.x); return [o.x - 180, gy - (o.look === 'jet' ? 200 : o.hh + 60), o.x + 180, w.ry(o.x + 180) + 16]; }
   if (type === 'ramp') { const x1 = o.lipX + 700; return [o.top.x - 160, Math.min(o.top.y, o.lipY) - 230, x1, w.ry(x1) + 20]; }
@@ -940,11 +975,11 @@ function layoutAudit(seed, toX, biome) {
   // (round 19) the new hazard kinds: attached by construction (posts, trunks, the cave roof, piles, basins, cracks); never in
   // or over a hole or on a lip, nothing else inside their span, a rolling one's whole run clear (no hole, hazard, rideable)
   for (const o of w.haz2) {
-    const a = o.fam === 'roll' ? o.x0 - 100 : o.fam === 'over' ? o.x0 : o.giant ? o.x0 - (o.fam === 'cross' ? 60 : 0) : o.x - o.ww; const b = o.fam === 'roll' ? o.meet + 300 : o.fam === 'over' ? o.x1 : o.giant ? o.x1 + 60 : o.x + o.ww;
+    const a = o.fam === 'roll' ? o.x0 - 100 : o.fam === 'over' || o.fam === 'grind' ? o.x0 : o.giant ? o.x0 - (o.fam === 'cross' ? 60 : 0) : o.x - o.ww; const b = o.fam === 'roll' ? o.meet + 300 : o.fam === 'over' || o.fam === 'grind' ? o.x1 : o.giant ? o.x1 + 60 : o.x + o.ww; // ([M2-A] a grind piece: its span)
     if (w.gaps.some((g) => g.x1 > a - 40 && g.x0 < b + 40)) add('new hazard at a hole or lip', a, o.kind);
     if (w.obs.some((q) => q.x + q.w / 2 > a - 30 && q.x - q.w / 2 < b + 30)) add('new hazard with another inside it', a, o.kind);
     const at = (q) => (q.fam === 'roll' ? q.meet : q.fam === 'chase' ? q.xs : q.x); if (w.haz2.some((q) => q !== o && at(q) > a - 30 && at(q) < b + 30)) add('new hazards overlapping', a, o.kind);
-    if (w.paths.some((p) => p.mode !== 'loop' && p.bx1 > a && p.bx0 < b)) add('new hazard under or on a rideable', a, o.kind);
+    if (w.paths.some((p) => p !== o.path /* [M2-A] a grind piece's own top */ && p.mode !== 'loop' && p.bx1 > a && p.bx0 < b)) add('new hazard under or on a rideable', a, o.kind);
     if (w.structs.some((st) => st.x1 > a && st.x0 < b)) add('new hazard inside a structure', a, o.kind);
     if (o.fam === 'over' && w.hearts.some((h) => { w.heartPos(h, T); return T.x > o.x0 - 20 && T.x < o.x1 + 20 && T.y < o.under(T.x) + 30; })) add('heart up under an overhead hazard', o.x, o.kind);
   }

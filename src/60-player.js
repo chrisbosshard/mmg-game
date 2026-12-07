@@ -375,7 +375,7 @@ function attach(r, p, s, v) {
   r.grounded = false; r.angV = 0; r.coyote = 0;
   if (p.mode === 'loop') { if (run.stats.firstLoopT == null) run.stats.firstLoopT = Math.round(run.t * 10) / 10; if (!demo) Sound.whoosh(); }
 }
-const PATH_NAMES = { deck: 'Deck grind', liftCable: 'Cable ride', roof: 'Rooftop ride', iceArch: 'Ice arch ride', inrun: 'In-run', shipDeck: 'Deck ride', walkway: 'Walkway ride', glassRoof: 'Glass roof ride', aqueduct: 'Aqueduct ride', track: 'Track grind', pipe: 'Pipe grind', iceDeck: 'Ice bridge ride', tube: 'Tube ride', wallFace: 'Wall ride', rope: 'Rope bridge', slopeRail: 'Rail grind', bench: 'Bench grind', railing: 'Rail grind', balustrade: 'Balustrade grind', mosaic: 'Mosaic grind', gunwale: 'Deck grind', log: 'Log ride', arch: 'Arch ride', rockbridge: 'Rock bridge', aurora: 'Aurora ride' };
+const PATH_NAMES = { grGirder: 'Girder grind', grRope: 'Rope grind', grBalcony: 'Balcony grind', /* [M2-A] the grind hazards' tops */ deck: 'Deck grind', liftCable: 'Cable ride', roof: 'Rooftop ride', iceArch: 'Ice arch ride', inrun: 'In-run', shipDeck: 'Deck ride', walkway: 'Walkway ride', glassRoof: 'Glass roof ride', aqueduct: 'Aqueduct ride', track: 'Track grind', pipe: 'Pipe grind', iceDeck: 'Ice bridge ride', tube: 'Tube ride', wallFace: 'Wall ride', rope: 'Rope bridge', slopeRail: 'Rail grind', bench: 'Bench grind', railing: 'Rail grind', balustrade: 'Balustrade grind', mosaic: 'Mosaic grind', gunwale: 'Deck grind', log: 'Log ride', arch: 'Arch ride', rockbridge: 'Rock bridge', aurora: 'Aurora ride' };
 function catchPath(r, p, s) {
   if (p.bounce) { bounceOff(r, p); return; } // (round 19) an awning throws the rider on
   landingTricks(r, 0);
@@ -835,9 +835,30 @@ function baseScale() { return H > W ? Math.max(0.3, H / 1590) : Math.max(0.3, H 
 // (round 19) the camera: an ordinary jump never zooms (the camera pans); zoom follows only the speed (slowly) and big
 // features: big airs and launches, structures and set pieces, the loop. A big feature's zoom-out starts on its approach
 // (world.camF: lip, landing, top and bottom of its flight, registered at generation), eases, holds until 0.8 s after the
-// landing, and does not zoom in between features less than 4 s apart. The scale moves at most 10 %/s out and 6 %/s in, its
+// landing, and does not zoom in between features less than 4 s apart ([M2-D]: see CAMZ). The scale moves at most 10 %/s out and 6 %/s in ([M2-D]: 14 and 16 %/s), its
 // rate itself eased (no step), slowing ahead of the target (no overshoot), and never reverses twice within 2.5 s.
-const CAM = { out: 0.10, in: 0.06, acc: 0.22, hold: 0.8, gap: 4, flip: 3.0, appr: 2.4, sx: [0.22, 0.38], sxHard: [0.2, 0.42], airMin: 0.16, airMinP: 0.08, wxAir: 6 }; // (round 22) sx: the rider's band across the width (outside the loop) // (flip: 2.5 s plus a margin)
+const CAM = { out: 0.14, in: Number(DBG.camIn) > 0 ? Number(DBG.camIn) : 0.16 /* [M2-D] were 0.10 and 0.06: a pull-back is over sooner, the view is back from a feature promptly */, acc: 0.22, hold: 0.8, gap: 4, flip: 3.0, appr: 2.4, sx: [0.22, 0.38], sxHard: [0.2, 0.42], airMin: 0.16, airMinP: 0.08, wxAir: 6 }; // (round 22) sx: the rider's band across the width (outside the loop) // (flip: 2.5 s plus a margin)
+// [M2-D] (round 26, the client: "it almost instantly zooms out really far; stay closer, and only zoom out when really fast")
+// The view stays at its base zoom and pulls back only for what it must show:
+// - speed: a ground obstacle and its warning sign come into view at least CAMZ.lead s before the rider reaches them
+//   (0.9 s; a phone 0.65 s, CAMZ.leadP: a phone cannot have a close view and 0.9 s at once, see the round notes). The
+//   view's reach ahead of the rider is (1 - his place across the width) x W / scale. A phone first moves the rider left
+//   (CAMZ.sxP: from 25 % to 14 % of the width), then both zoom to reach / (lead x speed + edge), never further out than
+//   min / minP x base. The speed used follows a rising speed quickly (up), a falling one slowly (down), held in the
+//   air; the speed's zoom moves only when the rule's value leaves a narrow window around it (`dead`: no breathing
+//   with every bump), except at the base zoom, which is always reached.
+// - a big air (world.camF): only as far as its landing needs to be in view CAMZ.land s before touchdown (camFall),
+//   starting only as early as that pull-back takes (camAppr); a drop off a path's end the same. A structure or set
+//   piece: its fit, never below feat x base (featP on a phone). The loop and the big ski hill (deep) take what they need.
+// - the way back in (CAM.in) goes on through ordinary jumps (an ordinary jump never pulls back); it waits `after` s
+//   after a big feature (whose own frame already lasts CAM.hold s past the landing); in any other flight it goes only
+//   as far as that flight's own landing needs; and if the next big air's frame starts within gap2 s it only goes as
+//   far as that one will need (a structure within gap s holds it).
+// - at: the rider's place down the view in a tall fall (measured, 41-43 %); fall: there the pan may accelerate at
+//   fall x gravity (at the closer zoom gravity on screen is more than CAMY.a); pause: how fast a pull-back under way
+//   stops when an ordinary jump begins.
+const CAMZ = { lead: Number(DBG.camLead) > 0 ? Number(DBG.camLead) : 0.9, leadP: Number(DBG.camLeadP) > 0 ? Number(DBG.camLeadP) : 0.65, edge: 24, edgeP: DBG.camEdge != null ? Number(DBG.camEdge) : 8, after: DBG.camAfter != null ? Number(DBG.camAfter) : 0.3, up: 3, down: 0.5, min: 0.62, minP: Number(DBG.camMinP) > 0 ? Number(DBG.camMinP) : 0.6,
+  sxP: [0.25, DBG.camSxP != null ? Number(DBG.camSxP) : 0.14], feat: 0.9, featP: 0.86, deep: 0.62, gap: 1.2, land: 0.5, at: Number(DBG.camAt) > 0 ? Number(DBG.camAt) : 0.42, pause: 0.8, fall: 1.25, fallAir: 0.95 /* [M2-D] the tall-fall limit only in a flight of at least this long (an ordinary jump is shorter: tests/camera.js) */, dead: [DBG.camDead != null ? Number(DBG.camDead) : 0.05, DBG.camDead2 != null ? Number(DBG.camDead2) : 0.02], gap2: DBG.camGap2 != null ? Number(DBG.camGap2) : 2.6 };
 // (round 20) where the rider comes down: the snow, or a rideable (a rail, a bench, a structure's deck) the flight meets
 // from above, as the catch does (the camera's landing reference; the ground alone sent the view down past a rail)
 function camLanding(r, w, x0, y0, vx0, vy0, skip) {
@@ -850,22 +871,37 @@ function camLanding(r, w, x0, y0, vx0, vy0, skip) {
   }
   return { x, y, t: 3, open: true };
 }
+// [M2-D] the scale at which the landing of a flight that falls D px from its top is in view CAMZ.land s before touchdown:
+// the rider comes down at sqrt(2 G D), so that long before it he is still h above the landing; in a fall the pan has him
+// at about CAMZ.at of the view height (measured: 41-43 %), the landing must be inside the bottom edge.
+function camFall(D) { const d = Math.max(60, D); const h = Math.min(d, Math.sqrt(2 * G0 * d) * CAMZ.land - 0.5 * G0 * CAMZ.land * CAMZ.land); return H * (0.98 - CAMZ.at) / (h + 35); }
+// [M2-D] how long before its lip a big air's frame starts: as long as its pull-back takes at the zoom-out rate, less the
+// first 0.6 s of the flight (0.4 s at least; the big ski hill keeps CAM.appr). Was CAM.appr = 2.4 s for every big air.
+function camAppr(f) { if (f.deep) return CAM.appr; if (f.ap == null || f.apH !== H) { const z = clamp(camFall((f.bot - f.top) * 0.92) / baseScale(), CAMZ.min, 1); f.ap = clamp(Math.log(1 / z) / CAM.out - 0.2, 0.4, CAM.appr); f.apH = H; } return f.ap; }
 function camFeature(w, gx, v) {
-  for (let i = 0; i < w.camF.length; i++) { const f = w.camF[i]; if (gx > f.xl - v * CAM.appr && gx < f.xb + v * CAM.hold) return f; }
+  for (let i = 0; i < w.camF.length; i++) { const f = w.camF[i]; if (gx > f.xl - v * camAppr(f) && gx < f.xb + v * CAM.hold) return f; } // [M2-D] an ordinary big air's frame starts CAMZ.appr s ahead (was CAM.appr = 2.4 s for all)
   return null;
 }
 function updateCamera(dt) {
   const r = R; const w = world;
   cam.px = cam.x; cam.py = cam.y; cam.ps = cam.s;
   const spd = r.att ? r.att.v : Math.hypot(r.vx, r.vy); const v = Math.max(500, r.att ? r.att.v : r.grounded ? r.s : r.vx);
-  const f = r.crashed ? cam.spdF : clamp((spd - 800) / 900, 0, 1);
-  if (r.grounded || r.att) cam.spdF += (f - cam.spdF) * Math.min(1, dt * 0.5); // the speed's own zoom is slow, and holds in the air (a jump never zooms)
   const portrait = H > W; const base = baseScale();
-  let ts = base * (1 - (portrait ? 0.3 : 0.1) * cam.spdF); // (a phone's narrow view pulls back a little more with speed, slowly: fast jumps land in view)
+  // [M2-D] the speed the zoom answers to: quickly up, slowly down, held in the air (a jump never zooms)
+  if (r.grounded || r.att || cam.vZ == null) { const z0 = cam.vZ == null ? spd : cam.vZ; cam.vZ = z0 + (spd - z0) * Math.min(1, dt * (spd > z0 ? CAMZ.up : CAMZ.down)); }
+  const zMin = base * (portrait ? CAMZ.minP : CAMZ.min); const need = (portrait ? CAMZ.leadP : CAMZ.lead) * cam.vZ + (portrait ? CAMZ.edgeP : CAMZ.edge); // the reach ahead of the rider the rule asks for at this speed
+  // a phone first gains reach by moving the rider left (from 25 % of the width to CAMZ.sxP[1]), then by zooming
+  const sxT = portrait ? clamp(1 - need * base / W, CAMZ.sxP[1], CAMZ.sxP[0]) : 0.3 - 0.03 * cam.spdF; cam.sxP = cam.sxP == null ? sxT : cam.sxP + (sxT - cam.sxP) * Math.min(1, dt * 1.5);
+  let ts = clamp((1 - sxT) * W / need, zMin, base); // the scale that shows a point `lead` s ahead (was: 1 - 0.1 / 0.3 x a speed factor from 800 px/s on)
+  // no breathing with the speed: the speed's zoom moves only when the rule's value leaves a narrow window around it
+  // (CAMZ.dead: at most 2 % closer than the rule asks, at most 5 % further out)
+  cam.zV = cam.zV == null || ts >= base - 1e-6 ? ts : clamp(cam.zV, ts * (1 - CAMZ.dead[0]), ts * (1 + CAMZ.dead[1])); ts = clamp(cam.zV, zMin, base); // (at the base zoom the window is closed: the view comes all the way back)
+  let why = ts < base - 1e-6 ? 'speed' : 'base'; const tsV = ts;
+  if (!r.crashed) cam.spdF = clamp((base - ts) / Math.max(1e-6, base - zMin), 0, 1); // (how far the speed has pulled the view back, 0..1: the rider's place across the width follows it)
   if (r.grounded || r.att || !cam.vS) cam.vS = (cam.vS || spd) + (spd - (cam.vS || spd)) * Math.min(1, dt * 0.5); // (round 20) the speed, followed slowly and held in the air
-  const riderSX0 = portrait ? 0.25 : 0.3 - 0.03 * cam.spdF; /* (the phone: a little further left) */ const riderSY = portrait ? 0.62 : 0.64; // (round 22) the rider at ~30 % of the width (27 % at speed) on desktop and phone: the look-ahead comes from that fixed place and the speed's pull-back, not from pushing the rider to the edge
+  const riderSX0 = portrait ? cam.sxP : 0.3 - 0.03 * cam.spdF; /* (the phone: a little further left) */ const riderSY = portrait ? 0.62 : 0.64; // (round 22) the rider at ~30 % of the width (27 % at speed) on desktop and phone: the look-ahead comes from that fixed place and the speed's pull-back, not from pushing the rider to the edge
   const chaseOn = !r.crashed && typeof giantChaseOn === 'function' && giantChaseOn(w, r); cam.chaseK = clamp((cam.chaseK || 0) + (chaseOn ? 1 : -1) * dt / 0.8, 0, 1); // (round 23) a chasing giant: the rider eases to ~47 % of the width (and back) so the ball rolls into view behind
-  const SX = cam.chaseK > 0 ? [lerp(CAM.sx[0], 0.4, cam.chaseK), lerp(CAM.sx[1], 0.52, cam.chaseK)] : CAM.sx;
+  const sx0 = portrait ? Math.min(CAM.sx[0], cam.sxP - 0.01) : CAM.sx[0]; /* [M2-D] the phone's band follows its rider shift */ const SX = cam.chaseK > 0 ? [lerp(sx0, 0.4, cam.chaseK), lerp(CAM.sx[1], 0.52, cam.chaseK)] : portrait ? [sx0, CAM.sx[1]] : CAM.sx;
   const riderSX = lerp(riderSX0, 0.47, cam.chaseK || 0);
   const gx = r.crashed ? r.cx : r.x;
   cam.sx += (gx - cam.sx) * Math.min(1, dt * 6);
@@ -881,20 +917,23 @@ function updateCamera(dt) {
   const ahead = w.ry(gx + 520) - w.ry(gx);
   if (loop && !r.crashed) {
     const span = 2 * loop.R + 320; const wide = loop.drift + 2 * loop.R + (portrait ? 200 : 560); big = true;
-    ts = Math.min(ts, H * (portrait ? 0.55 : 0.82) / span, W * 0.95 / wide, H * 0.17 / loop.R); // (round 20: the rider-anchored frame keeps the rider inside 30-68 % all round the loop)
+    ts = Math.min(ts, H * (portrait ? 0.55 : 0.82) / span, W * 0.95 / wide, H * 0.17 / loop.R); why = 'loop'; // (round 20: the rider-anchored frame keeps the rider inside 30-68 % all round the loop)
     const near = Math.min(clamp((gx - (loop.entryX - 1700)) / 900, 0, 1), clamp((loop.xe + loop.drift + loop.R + 250 - gx) / 1300, 0, 1)); cam.loopK = near; // (round 22: and back out over its last 1300 px, no snap)
     tx = lerp(gx + (0.5 - riderSX) * W / cam.s, loop.xe + loop.drift / 2 + 40, near); ty = lerp(r.y + (0.5 - riderSY) * H / cam.s, loop.ye - loop.R + 20, near);
   } else if (stF) { // a structure or set piece: from its top to the ground under it, around the rider and what is ahead
     const xa = gx - (portrait ? 160 : 320); const xb = gx + (portrait ? 620 : 1300); let top = r.y - 130; let bot = r.y + 50; big = true;
     for (let x = Math.max(xa, stF.x0); x <= Math.min(xb, stF.x1); x += 80) { const y = structTop(stF, x); if (y < top) top = y; const gy = w.ry(x) + 20; if (gy > bot) bot = gy; }
-    ts = Math.max(base * (portrait ? 0.6 : 0.5), Math.min(ts, H * 0.84 / (bot - top + 120)));
+    ts = Math.max(Math.min(ts, base * (portrait ? CAMZ.featP : CAMZ.feat)), Math.min(ts, H * 0.84 / (bot - top + 120))); if (ts < tsV - 1e-6) why = 'struct:' + stF.id; // [M2-D] a modest pull-back at most (was: down to 0.6 / 0.5 x base); the frame pans with the rider
     tx = gx + (0.5 - riderSX) * W / cam.s + clamp(r.vx * 0.2, 0, 400) * 0; ty = (top + bot) / 2 + 10;
   } else {
     const F = r.crashed ? null : camFeature(w, gx, v);
     if (F) { // a big air or launch: frame its whole flight, from the approach on
       big = true; const x0 = Math.min(gx, F.xl) - 200; const x1 = Math.max(gx + 300, F.xb + (portrait ? 200 : 420)); const y0 = Math.min(r.y, F.top) - 140; const y1 = Math.max(r.y, F.bot) + 110;
-      const fit = Math.min(portrait ? Infinity : W * 0.95 / (x1 - x0), H * 0.86 / (y1 - y0));
-      ts = Math.max(base * (F.deep ? 0.62 : portrait ? 0.62 : 0.52), Math.min(ts, fit)); // (round 23: the big jumps keep the rider at >= 60 % of its riding size: the view pans along the glide instead) // (round 20: the huge ramp's flight needs a deeper pull-back)
+      // [M2-D] what the flight needs, the same from the approach to the landing (was: everything from the rider on the
+      // approach to past the landing, which no flight ever fitted: every big air went to the limit 2.4 s ahead). Now:
+      // the landing in view CAMZ.land s before touchdown, see camFall. Flights under ~600 px of fall keep the view.
+      const fit = F.deep ? Math.min(portrait ? Infinity : W * 0.95 / (x1 - x0), H * 0.86 / (y1 - y0)) : camFall((F.bot - F.top) * 0.92); // (0.92: the registered frame is the fast rider's, with a full jump)
+      ts = Math.max(Math.min(ts, F.deep ? base * CAMZ.deep : zMin), Math.min(ts, fit)); if (ts < tsV - 1e-6) why = 'air:' + F.kind + ' L' + Math.round((F.xb - F.xl) / 200) * 200 + ' D' + Math.round((F.bot - F.top) / 100) * 100;
       ty = (y0 + y1) / 2;
     } else {
       const baseY = !r.crashed ? Math.min(r.y, groundHere) * 0.55 + groundHere * 0.45 : r.y;
@@ -913,22 +952,36 @@ function updateCamera(dt) {
   let pathEnd = null;
   if (r.att && !loop && !r.crashed && r.att.p.mode !== 'loop') { const p = r.att.p; const n = p.pts.length; const e = p.pts[n - 1]; const ex = e.x + p.ox; const vv = r.att.v || v;
     if (ex - r.x < vv * 1.2 && ex > r.x) { const th = p.ang[n - 1]; if (!r.lpe || r.lpe.p !== p || run.t - r.lpe.t > 0.1) r.lpe = { p, t: run.t, fl: camLanding(r, w, ex + 2, e.y - 1, vv * Math.cos(th), Math.max(0, vv * Math.sin(th)), p) }; const fl = r.lpe.fl; if (!fl.open) { pathEnd = { x: ex, y: e.y, ly: fl.y }; if (ex - r.x < vv * 0.7) { const tx3 = fl.x - (portrait ? 0.45 : 0.42) * W / cam.s; if (tx3 > tx) { tx = Math.min(tx3, gx + (0.5 - (portrait ? CAM.airMinP : CAM.airMin)) * W / cam.s); landPanX = true; cam.landPan = true; } } } } }
+  if (pathEnd && !loop) { const fitP = Math.max(zMin, camFall(pathEnd.ly - pathEnd.y + 40)); if (fitP < ts) { ts = fitP; why = 'pathEnd'; } } // [M2-D] a drop off a path's end: as far as its landing needs
   // within one feature the target only tightens (no zoom-in mid-flight as the frame's left edge moves on with the rider)
   const featObj = loop || stF || (big ? camFeature(w, gx, v) : null);
-  if (featObj && cam.featObj === featObj) ts = Math.min(ts, cam.featTs); cam.featObj = featObj; cam.featTs = ts;
+  if (featObj && cam.featObj === featObj) { if (cam.featTs < ts) { ts = cam.featTs; why = cam.featWhy || why; } } cam.featObj = featObj; cam.featTs = ts; cam.featWhy = why;
   // hold: no zoom-in until 0.8 s after a big feature, nor when the next one is under 4 s ahead
   if (big) cam.bigT = run ? run.t : 0; cam.big = big || ts === cam.s;
-  if (!big && ts > cam.s) { const now = run ? run.t : 0; const nxt = w.camF.find((q) => q.xl - v * CAM.appr > gx); const nst = w.structs.find((q) => q.x0 - v * 2 > gx); const ahead2 = Math.min(nxt ? nxt.xl - v * CAM.appr - gx : Infinity, nst ? nst.x0 - v * 2 - gx : Infinity); if (now - (cam.bigT || -9) < CAM.hold || ahead2 < v * CAM.gap) ts = cam.s; }
-  { const now2 = run ? run.t : 0; if (!r.grounded && !r.att && !r.crashed) cam.airT2 = now2; if (ts > cam.s && cam.ready && (cam.airT2 === now2 || now2 - (cam.airT2 || -9) < CAM.hold)) ts = cam.s; } // (round 20) never a zoom-in in the air or within 0.8 s of a landing, whichever feature frames it (a flight running into the next feature's tighter frame zoomed in mid-air)
+  // [M2-D] the way back in: not within CAM.hold s of a big feature; if the next big air's frame starts within CAMZ.gap2 s,
+  // only as far as that one will need (was: no zoom-in at all with any feature within 4 s; a zoom-in just before the
+  // next pull-back is the pumping to avoid, a feature that needs no pull-back holds nothing); a structure within CAMZ.gap s holds it
+  if (!big && ts > cam.s) { const now = run ? run.t : 0; const nxt = w.camF.find((q) => q.xl - v * camAppr(q) > gx); const nst = w.structs.find((q) => q.x0 - v * 2 > gx);
+    if (now - (cam.bigT || -9) < CAMZ.after) { ts = cam.s; why = 'hold:after'; } else if (nst && nst.x0 - v * 2 - gx < v * CAMZ.gap) { ts = cam.s; why = 'hold:struct'; }
+    else if (nxt && nxt.xl - v * camAppr(nxt) - gx < v * CAMZ.gap2) { const zn = nxt.deep ? base * CAMZ.deep : Math.max(zMin, camFall((nxt.bot - nxt.top) * 0.92)); if (zn < ts) { ts = Math.max(cam.s, zn); why = 'hold:next'; } } }
+  // [M2-D] in the air. In a big air's frame: no zoom-in in the air or within CAMZ.after s of its landing (round 20: a
+  // flight running into the next feature's tighter frame zoomed in mid-air). In any other flight the way back to the base
+  // zoom goes on, but only as far as this flight's own landing needs (camFall of its fall so far: an ordinary jump needs
+  // nothing). (was: no zoom-in in any air or within 0.8 s of any landing; a rider who hops every second or two never
+  // got the view back)
+  { const now2 = run ? run.t : 0; const inAir = !r.grounded && !r.att && !r.crashed; if (!inAir) cam.airD = 0; else if (r.lp) cam.airD = Math.max(cam.airD || 0, r.lp.y - r.y);
+    if (inAir && big) cam.airT2 = now2;
+    if (ts > cam.s && cam.ready && (cam.airT2 === now2 || now2 - (cam.airT2 || -9) < CAMZ.after)) { ts = cam.s; why = 'hold:air'; }
+    else if (inAir && ts > cam.s && cam.ready) { const cap = camFall(cam.airD || 0); if (cap < ts) { ts = Math.max(cam.s, cap); why = 'hold:air'; } } }
   if (!cam.ready) { cam.x = tx; cam.y = ty; cam.s = ts; cam.px = tx; cam.py = ty; cam.ps = ts; cam.sr = 0; cam.ready = true; return; }
   // the scale's rate: proportional to the remaining change, capped (out 10 %/s, in 6 %/s) and by the stopping distance,
   // eased (rate of change of the rate limited); a reversal within 2.5 s of the last one waits
   const err = Math.log(ts / cam.s); let want = clamp(err * 1.6, -CAM.out, CAM.in); const stop = Math.sqrt(2 * CAM.acc * Math.abs(err)); want = Math.sign(want) * Math.min(Math.abs(want), stop);
   const now = run ? run.t : 0; const dirW = want > 0.004 ? 1 : want < -0.004 ? -1 : 0;
   if (dirW && cam.dir && dirW !== cam.dir && now - (cam.flipT || -9) < CAM.flip) want = 0;
-  if (!big && !r.grounded && !r.att && !r.crashed) want = 0; // an ordinary jump: any zoom under way eases to a pause until the landing
-  cam.dbg = { ts, tx: Math.round(tx), ty: Math.round(ty), want: +want.toFixed(4), big, lpX: landPanX, att: r.att ? r.att.p.kind : '' }; // (round 20) for tests/camera.js failure dumps
-  cam.sr = (cam.sr || 0) + clamp(want - cam.sr, -CAM.acc * dt, CAM.acc * dt);
+  if (!big && !r.grounded && !r.att && !r.crashed) want = Math.max(0, want); // an ordinary jump never pulls back: a zoom-out under way eases to a pause until the landing ([M2-D] the way back in goes on)
+  cam.dbg = { ts, why: ts > cam.s * 1.002 && why.slice(0, 4) !== 'hold' ? 'back:' + why : why, tx: Math.round(tx), ty: Math.round(ty), want: +want.toFixed(4), big, lpX: landPanX, att: r.att ? r.att.p.kind : '' }; // (round 20) for tests/camera.js failure dumps
+  { const acc = !big && !r.grounded && !r.att && !r.crashed ? CAMZ.pause : CAM.acc; cam.sr = (cam.sr || 0) + clamp(want - cam.sr, -acc * dt, acc * dt); } // [M2-D] an ordinary jump stops a zoom under way faster (the zoom-in is quicker now: under 2 % of scale during the jump as before)
   const d = cam.sr > 0.004 ? 1 : cam.sr < -0.004 ? -1 : 0; if (d && d !== cam.dir) { if (cam.dir) cam.flipT = now; cam.dir = d; }
   cam.s *= Math.exp(cam.sr * dt);
   camFollow(r, w, dt, tx, gx, v, loop, pathEnd, portrait);
@@ -976,12 +1029,13 @@ function camFollow(r, w, dt, tx, gx, v, loop, pathEnd, portrait) {
   // the reference's own velocity (the spring follows its motion and corrects towards it within the limits)
   if (!cam.wasGround && r.grounded && !r.att) cam.landT = run ? run.t : 0; cam.wasGround = r.grounded && !r.att; const refV0 = cam.refY != null && dt > 0 ? (ref - cam.refY) / dt : 0; cam.refY = ref;
   // the reference's velocity, smoothed and its change limited (the camera never copies a step in it)
-  const aRef = CAMY.a * sH; const refV = cam.refV == null ? refV0 : cam.refV + clamp((refV0 - cam.refV) * Math.min(1, dt * 10), -aRef * dt, aRef * dt); cam.refV = refV; cam.dbgF = { ref: Math.round(ref), mid: Math.round(mid), ant: Math.round(antS) };
+  const longAir = air && r.lp && ((cam.dbg && cam.dbg.big) || (cam.air0 && !cam.air0.fromGround) || r.airT + Math.max(0, r.lp.x - r.x) / Math.max(300, Math.abs(r.vx)) >= CAMZ.fallAir); // [M2-D] (verification) not in an ordinary jump off the snow: a hop down a 0.4-view-high drop (0.66-0.74 s in the air) made the camera travel 6 % of the view (Version 31: 4 %); a big air's frame, a flight off a path and any flight of CAMZ.fallAir s or more keep it
+  const aK = longAir && r.lp.y - r.y > 0.3 * sH ? Math.max(1, CAMZ.fall * G0 / (CAMY.a * sH)) : 1; /* [M2-D] in a tall fall (the landing over 30 % of the view height below the rider) the limit is at least CAMZ.fall x gravity: at the closer zoom a falling rider outran the camera (1.2 view heights/s2 is under gravity on screen from 0.63 x base on) */ const aRef = CAMY.a * sH * aK; const refV = cam.refV == null ? refV0 : cam.refV + clamp((refV0 - cam.refV) * Math.min(1, dt * 10), -aRef * dt, aRef * dt); cam.refV = refV; cam.dbgF = { ref: Math.round(ref), mid: Math.round(mid), ant: Math.round(antS) };
   const target = ref - (CAMY.ground - 0.5) * sH; // the camera centre that puts the rider's middle at CAMY.ground of the view
   if (cam.vy == null || !cam.ready2) { cam.y = target; cam.vy = refV; cam.vx = 0; cam.ready2 = true; }
   { // vertical: relative state e (camera minus target) and its rate; critically damped, limited in view heights
     const e = cam.y - target; const er = cam.erV != null ? cam.erV : cam.vy - refV; let acc = -CAMY.w * CAMY.w * e - 2 * CAMY.w * er; // (the camera's own motion relative to the reference, carried from step to step: its rate of change is the relative acceleration)
-    const aMax = CAMY.a * sH; acc = clamp(acc, -aMax, aMax); let er2 = er + acc * dt; const vMax = CAMY.v * sH; er2 = clamp(er2, -vMax, vMax); cam.erV = er2;
+    const aMax = CAMY.a * sH * aK; acc = clamp(acc, -aMax, aMax); let er2 = er + acc * dt; const vMax = CAMY.v * sH; er2 = clamp(er2, -vMax, vMax); cam.erV = er2;
     cam.vy = refV + er2; cam.y += cam.vy * dt;
   }
   { // horizontal: the camera's offset ahead of the rider follows the look-ahead offset through a critically damped spring
@@ -990,7 +1044,7 @@ function camFollow(r, w, dt, tx, gx, v, loop, pathEnd, portrait) {
   if (!r.crashed) {
     const ry = (mid - cam.y) * cam.s + H / 2; const top = H * CAMY.lo; const bot = H * CAMY.hi;
     if (ry < top) cam.y = mid - (top - H / 2) / cam.s; else if (ry > bot) cam.y = mid - (bot - H / 2) / cam.s;
-    const lk = loop ? (cam.loopK || 0) : 0; const airNow = (!r.grounded && !r.att) || cam.landPan; const hlAir = Math.min(CAM.sxHard[0], (portrait ? CAM.airMinP : CAM.airMin) - 0.02); cam.hl0 = airNow ? hlAir : Math.min(CAM.sxHard[0], (cam.hl0 == null ? CAM.sxHard[0] : cam.hl0) + 0.25 * dt); /* after a landing pan the left limit eases back (0.25 widths/s): it stepped, and the rider jumped up to 8 % of the width in one frame */ const hl = lerp(lerp(cam.hl0, 0.36, cam.chaseK || 0), 0.08, lk); const hr = lerp(lerp(CAM.sxHard[1], 0.56, cam.chaseK || 0), 0.7, lk); const rx = (gx - cam.x) * cam.s + W / 2; if (rx < W * hl) cam.x = gx - (W * hl - W / 2) / cam.s; else if (rx > W * hr) cam.x = gx - (W * hr - W / 2) / cam.s; cam.ox = cam.x - gx; // (round 22) outside the loop: the rider between 20 % and 42 % of the width at the very most
+    const lk = loop ? (cam.loopK || 0) : 0; const airNow = (!r.grounded && !r.att) || cam.landPan; const hard0 = portrait ? Math.min(CAM.sxHard[0], (cam.sxP == null ? 0.25 : cam.sxP) - 0.02) : CAM.sxHard[0]; /* [M2-D] a phone's hard left limit follows its rider shift */ const hlAir = Math.min(hard0, (portrait ? CAM.airMinP : CAM.airMin) - 0.02); cam.hl0 = airNow ? hlAir : Math.min(hard0, (cam.hl0 == null ? hard0 : cam.hl0) + 0.25 * dt); /* after a landing pan the left limit eases back (0.25 widths/s): it stepped, and the rider jumped up to 8 % of the width in one frame */ const hl = lerp(lerp(cam.hl0, 0.36, cam.chaseK || 0), 0.08, lk); const hr = lerp(lerp(CAM.sxHard[1], 0.56, cam.chaseK || 0), 0.7, lk); const rx = (gx - cam.x) * cam.s + W / 2; if (rx < W * hl) cam.x = gx - (W * hl - W / 2) / cam.s; else if (rx > W * hr) cam.x = gx - (W * hr - W / 2) / cam.s; cam.ox = cam.x - gx; // (round 22) outside the loop: the rider between 20 % and 42 % of the width at the very most
   }
 }
 /* ---------------- particles / popups ---------------- */

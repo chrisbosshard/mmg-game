@@ -115,7 +115,7 @@ function layerRanges(r, bl) {
   const B = Backdrop; const d = r.L.depth;
   // edge-to-edge strips have no silhouette of their own to end on, so they cross-fade like the far layers instead of
   // stopping at the biome boundary (a cut strip showed a vertical edge and uncovered the seams of the layers behind)
-  const edgeToEdge = !r.fg && r.L.src && r.L.mode !== 'once' && r.L.gap && r.L.gap[0] === 0 && r.L.gap[1] === 0 && !r.L.pair && !r.L.mirror;
+  const edgeToEdge = !r.fg && r.L.src && r.L.mode !== 'once' && r.L.gap && r.L.gap[0] === 0 && r.L.gap[1] === 0 && !r.L.pair && (!r.L.mirror || r.L.seamless); // [M2-H] seamless: a mirrored strip that still fills its slot edge to edge
   if (d < BD_SLIDE || edgeToEdge) {
     const a = r.b === bl.A ? (bl.A === bl.B ? 1 : 1 - bl.f) : r.b === bl.B ? bl.f : 0;
     return a > 0.01 ? [{ lo: -1e6, hi: 1e6, a }] : [];
@@ -386,9 +386,9 @@ function drawImageLayer(c, L, r) {
   }
   const tiles = (g) => {
   const g0 = L.gap[0] * s; const g1 = L.gap[1] * s; const unit = L.pair ? 2 : 1;
-  const slotU = Math.max(20, avgW * unit + (g0 + g1) / 2) / c.k; let N = Math.max(2, Math.round(BD_PERIOD / slotU)); if (set.length > 1 && N % 2) N++;
+  const slotU = Math.max(20, avgW * unit + (g0 + g1) / 2) / c.k; let N = Math.max(2, Math.round(BD_PERIOD / slotU)); if ((set.length > 1 || (L.mirror && L.seamless)) && N % 2) N++;
   const sp = BD_PERIOD / N; const jitter = (g1 - g0) / 2;
-  const seamless = L.gap[0] === 0 && L.gap[1] === 0 && !L.pair && !L.mirror;
+  const seamless = L.gap[0] === 0 && L.gap[1] === 0 && !L.pair && (!L.mirror || L.seamless); // [M2-H] L.seamless: every second strip mirrored, each still stretched to its slot (one delivered strip, no repeat inside a screen, no gaps)
   // butt strips against a hero landmark of the same depth (the bridge must land on a bank)
   let ex0 = Infinity; let ex1 = -Infinity; const butts = []; let qx0 = Infinity; let qx1 = -Infinity; let holes = null;
   if (L.butt) {
@@ -425,8 +425,9 @@ function drawImageLayer(c, L, r) {
     if (x < ex1 - 12 && x + iw > ex0 + 12) continue; // replaced by the butts next to the hero (a 12 px tolerance: a 1 px change in the hero's raster width must not flip a neighbour in and out)
     const y = c.base - im.ih - qh; qx0 = Math.min(qx0, x); qx1 = Math.max(qx1, x + iw); Stab.add(sp0, i, x, iw);
     if (seamless) { // edge-to-edge strips: fill the slot exactly, snapped to device pixels, 1 px overlap against hairlines
-      const m = g.getTransform(); const xd0 = Math.round(m.a * x + m.e); const xd1 = Math.round(m.a * (x + sp * c.k) + m.e) + 1;
-      drawStrip(c, L, im, (xd0 - m.e) / m.a, y, false, g, (xd1 - xd0) / m.a); continue;
+      const m = g.getTransform(); const lap = L.mirror ? 2 : 0; // [M2-H] mirrored neighbours meet with the same (soft) edge column of the picture on both sides: 2 px more overlap each way, so a solid column always covers the other strip's edge
+      const xd0 = Math.round(m.a * x + m.e) - lap; const xd1 = Math.round(m.a * (x + sp * c.k) + m.e) + 1 + lap;
+      drawStrip(c, L, im, (xd0 - m.e) / m.a, y, !!L.mirror && (j & 1) === 1, g, (xd1 - xd0) / m.a); continue;
     }
     if (L.pair) { drawStrip(c, L, im, x, y, true, g); drawStrip(c, L, im, x + im.iw - 4, y, false, g); }
     else drawStrip(c, L, im, x, y, L.mirror && (j & 1) === 1, g);

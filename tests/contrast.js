@@ -42,5 +42,30 @@ async function run(filter) {
   console.log(`contrast: ${rows.length} kind x size rows, ${bad.length} below delta E ${MIN_MED} (${MIN_ART} with delivered art), ${missing.length} new kinds not measured`);
   return { rows, bad, missing, errs };
 }
-module.exports = { run, MIN_MED };
-if (require.main === module) (async () => { if (!process.env.NOBUILD) build(); const r = await run(process.argv[2] || ''); if (!process.env.NOASSERT) { assert.deepStrictEqual(r.bad.map((q) => q.size + ' ' + q.kind), [], 'hazards below the contrast threshold'); assert.deepStrictEqual(r.missing.map((q) => q.size + ' ' + q.kind), [], 'new kinds not measured'); console.log('contrast OK'); } })().catch((e) => { console.error('FAIL', e.message); process.exit(1); });
+// [round 26, M2 part O] the warning sign: in every scene, at both sizes, three frames with at least one sign in view (frozen):
+// the sign's red body against what is behind it at the same pixels (median delta E >= MIN_WARN), and the sign's red against
+// the scene's two snow colours. (__mmgDebug.warnContrast.) Measured in round 26: 49.5 at the least (Gorge and Volcanic at 1280x720), the snow 71.9 at the least
+const MIN_WARN = Number(process.env.MIN_WARN || 40);
+async function runWarn(filter) {
+  const port = 8700 + Math.floor(Math.random() * 80); const srv = await start(port); const b = await chromium.launch(); const rows = []; const errs = [];
+  const todo = []; for (const sz of SIZES) for (const scene of Object.keys(NEW)) if (!filter || scene.includes(filter)) todo.push([sz, scene]); let next = 0;
+  async function worker() { while (next < todo.length) { const [[w, h], scene] = todo[next++];
+    const { page, ctx, errors } = await openGame(b, port, { debug: { autopilot: 'safe', startBiome: scene, timeScale: 1.5, seed: 5, hz2All: true }, viewport: { width: w, height: h }, touch: w < h }); await startRide(page); const out = [];
+    // [M2-O] (verification) the frame is taken 0.25 s of game time after a pulsing sign first shows, not in its first frame: then it
+    // had only just come in at the view's edge and was often cut off (0-11 sign pixels in view; a frame needs over 12), and the phone
+    // row "390x844 barcelona" came out "not measured" by chance (same on build cf7fefe7: tools/warnbcn.js). No threshold changed.
+    for (let n = 0; n < 3; n++) { const r = await page.evaluate(() => new Promise((res) => { const D = window.__mmgDebug; const t0 = performance.now(); const tStart = D.state().t; let tSeen = -1;
+      const tick = () => { const s = D.state(); if (s.screen === 'over') document.getElementById('btnAgain').click();
+        const live = s.screen === 'ride' && !s.crashed && s.t > tStart + 1.2 && D.warns().some((g) => !g.rest); if (!live) tSeen = -1; else if (tSeen < 0) tSeen = s.t;
+        if (live && s.t >= tSeen + 0.25) { window.GAME_CONFIG.debug.freezeAt = s.t; return setTimeout(() => { const c = D.warnContrast(); window.GAME_CONFIG.debug.freezeAt = 0; res(c); }, 120); }
+        if (performance.now() - t0 > 30000) return res(null); requestAnimationFrame(tick); }; tick(); })); if (r && r.red > 12) out.push(r); await page.waitForTimeout(900); }
+    errs.push(...errors); await ctx.close(); rows.push({ size: w + 'x' + h, scene, n: out.length, med: out.length ? Math.min(...out.map((q) => q.med)) : null, p20: out.length ? Math.min(...out.map((q) => q.p20)) : null, snow: out.length ? Math.min(out[0].snowTop, out[0].snowHi) : null, white: out.length ? Math.min(...out.map((q) => q.white)) : 0 }); } }
+  await Promise.all([worker(), worker(), worker()]); await b.close(); srv.close(); rows.sort((p, q) => (p.scene + p.size).localeCompare(q.scene + q.size));
+  for (const r of rows) console.log(`warning sign ${r.size.padEnd(8)} ${r.scene.padEnd(10)} red against what is behind: worst median delta E ${r.med == null ? '-' : r.med} (20th pct ${r.p20 == null ? '-' : r.p20}) over ${r.n} frames; against the snow ${r.snow == null ? '-' : r.snow}; white "!" pixels at least ${r.white} ${r.med != null && (r.med < MIN_WARN || r.snow < MIN_WARN) ? 'BELOW ' + MIN_WARN : ''}`);
+  const bad = rows.filter((r) => r.med != null && (r.med < MIN_WARN || r.snow < MIN_WARN)); const missing = rows.filter((r) => r.n === 0);
+  console.log(`warning sign: ${rows.length} scene x size rows, ${bad.length} below delta E ${MIN_WARN}, ${missing.length} not measured`);
+  return { rows, bad, missing, errs };
+}
+module.exports = { run, runWarn, MIN_MED };
+if (require.main === module) (async () => { if (!process.env.NOBUILD) build(); const r = await run(process.argv[2] || ''); if (!process.env.NOASSERT) { assert.deepStrictEqual(r.bad.map((q) => q.size + ' ' + q.kind), [], 'hazards below the contrast threshold'); assert.deepStrictEqual(r.missing.map((q) => q.size + ' ' + q.kind), [], 'new kinds not measured'); console.log('contrast OK'); }
+  if (!process.env.NOWARN) { const q = await runWarn(process.argv[3] || ''); if (!process.env.NOASSERT) { assert.deepStrictEqual(q.bad.map((x) => x.size + ' ' + x.scene), [], 'warning sign below the contrast threshold'); assert.deepStrictEqual(q.missing.map((x) => x.size + ' ' + x.scene), [], 'warning sign not measured'); console.log('warning sign contrast OK'); } } })().catch((e) => { console.error('FAIL', e.message); process.exit(1); });

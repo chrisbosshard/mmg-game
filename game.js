@@ -833,7 +833,7 @@ function sanitizeLayer(L, fg, variant) {
     depth: fg ? num(L.depth, 1.4, 1.01, 3) : num(L.depth, 0.1, 0.001, 0.99),
     bottom: num(L.bottom, fg ? 1 : 0.62, 0, 1.2), height: num(L.height, 0.2, 0.01, 2),
     at: num(L.at, 0.35, 0, 1), haze: num(L.haze, 0, 0, 1), fog: num(L.fog, 0, 0, 1), fogFloor: L.fogFloor === true, fogFloorH: num(L.fogFloorH, 0, 0, 20), sunGlow: num(L.sunGlow, 0, 0, 1), shade: num(L.shade, 0, 0, 1), fadeBase: num(L.fadeBase, 0, 0, 0.6), weight: num(L.weight, 0, 0, 1),
-    mirror: L.mirror === true, butt: L.butt === true, around: !fg && L.around === true, reflect: L.reflect === true, glow: L.glow === true, light: L.light === true, pair: L.pair === true,
+    mirror: L.mirror === true, seamless: L.seamless === true /* [M2-H] was dropped here, so the mirrored city rows never took the edge-to-edge path: a 2 px line of mist at every join */, butt: L.butt === true, around: !fg && L.around === true, reflect: L.reflect === true, glow: L.glow === true, light: L.light === true, pair: L.pair === true,
     screenHeight: L.heightOf === 'screen', hang: !fg && L.hang === true, quay: fg ? 0 : num(L.quay, 0, 0, 0.05), top: num(L.top, 0, -0.5, 0.5)
   };
 }
@@ -3133,6 +3133,9 @@ function drawGlassArt(st) {
  * Round 19: run-ending hazards of new families, introduced over a run.
  *   over   something low overhead (a girder, a branch, a rope, an icicle): riding under it is safe, a jump under it ends
  *          the run; the answer is not to jump (or to jump well before or after it).
+ *   grind  [M2-A] (round 26) something low that blocks the slope (a low girder, a lift rope, a mooring line, a balcony's
+ *          railing): no way under it, riding into it ends the run; the answer is to jump onto its top and grind along it
+ *          (or to jump clean over a short one). These four kinds were overhead pieces until round 25. See GRIND.
  *   roll   something that rolls down the slope ahead (a snowball, a log, a barrel, a boulder, a lava bomb). (Round 26) it
  *          is already rolling when it first comes into view, on any screen: it starts while the rider is still ROLL.view
  *          px away (beyond the right edge of the widest view), and rolls at about a third of the rider's speed, steered
@@ -3148,15 +3151,16 @@ function drawGlassArt(st) {
  * world.haz2 holds them; each also registers a hazard (world.hz) for the fairness monitor, the bots and the landing scan.
  * ==================================================================== */
 const HZ2 = {
-  girder: { fam: 'over', name: 'low girder', hint: 'Low girder: stay down, don’t jump.', shield: 'deflect', bw: 150, th: 26, look: 'girder' },
-  liftrope: { fam: 'over', name: 'lift rope', hint: 'Lift rope: stay down, don’t jump.', shield: 'deflect', len: 360, look: 'rope' },
+  // [M2-A] (round 26) four kinds are no longer overhead: they stand low on the slope, block it, and are ground along (fam 'grind', see GRIND)
+  girder: { fam: 'grind', name: 'low girder', hint: 'Low girder: jump onto it and grind.', shield: 'lift', hh: 60, ww: 30, look: 'girder' },
+  liftrope: { fam: 'grind', name: 'lift rope', hint: 'Lift rope: jump onto it and grind.', shield: 'lift', hh: 60, ww: 30, look: 'rope' },
   stalactite: { fam: 'over', name: 'icicles', hint: 'Icicles overhead: stay down, don’t jump.', shield: 'shatter', bw: 90, th: 30, look: 'stalactite' },
-  mooringline: { fam: 'over', name: 'mooring line', hint: 'Mooring line: stay down, don’t jump.', shield: 'deflect', len: 380, look: 'rope' },
+  mooringline: { fam: 'grind', name: 'mooring line', hint: 'Mooring line: jump onto it and grind.', shield: 'lift', hh: 60, ww: 30, look: 'rope' },
   icelintel: { fam: 'over', name: 'ice arch', hint: 'Low ice arch: stay down, don’t jump.', shield: 'shatter', bw: 140, th: 34, look: 'icelintel' },
   lowbranch: { fam: 'over', name: 'low branch', hint: 'Low branch: stay down, don’t jump.', shield: 'shatter', bw: 190, th: 20, look: 'branch' },
   pergola: { fam: 'over', name: 'pergola beam', hint: 'Pergola: stay down, don’t jump.', shield: 'shatter', bw: 170, th: 22, look: 'pergola' },
   overhang: { fam: 'over', name: 'rock overhang', hint: 'Rock overhang: stay down, don’t jump.', shield: 'shatter', bw: 160, th: 40, look: 'overhang' },
-  balcony: { fam: 'over', name: 'balcony', hint: 'Low balcony: stay down, don’t jump.', shield: 'deflect', bw: 170, th: 30, look: 'balcony' },
+  balcony: { fam: 'grind', name: 'balcony', hint: 'Balcony railing: jump onto it and grind.', shield: 'lift', hh: 60, ww: 30, look: 'balcony' },
   snowball: { fam: 'roll', name: 'snowball', hint: 'A snowball is rolling down ahead of you. Jump it.', shield: 'shatter', r: 34, look: 'snowball' },
   iceball: { fam: 'roll', name: 'ice ball', hint: 'An ice ball is rolling down ahead of you. Jump it.', shield: 'shatter', r: 33, look: 'iceball' },
   barrel: { fam: 'roll', name: 'barrel', hint: 'A barrel is rolling down ahead of you. Jump it.', shield: 'shatter', r: 31, look: 'barrel' },
@@ -3191,7 +3195,7 @@ function hz2Def(kind, scene) {
 }
 const HZ2_SCENE = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
 for (const sc of Object.keys(BIOME)) if (obstOn(sc)) for (const k of HZ2_SCENE_KINDS(sc)) { const A = OBST_ART[k]; for (const g of [A.g, A.base, A.col]) if (g && BIOME[sc].props) BIOME[sc].props['obs:' + g] = obstSrc(sc, g); }
-const HZ2_UNLOCK = { over: 3000, roll: 3900, timed: 4800 }; const HZ2_PAIRS = 6500; // metres (a newcomer reaches ~3 km at 1:00, a skilled rider at ~0:55; then ~1:15, ~1:35, ~2:10) (round 19: from 2100 so the first minute stays as it was)
+const HZ2_UNLOCK = { over: 3000, grind: 3000, roll: 3900, timed: 4800 }; const HZ2_PAIRS = 6500; // metres (a newcomer reaches ~3 km at 1:00, a skilled rider at ~0:55; then ~1:15, ~1:35, ~2:10) (round 19: from 2100 so the first minute stays as it was)
 const OVER_H = 100; // an overhead piece's underside stands this high over the snow (a riding rider's head is at ~62)
 // (round 26) ROLL.view: how far ahead of the rider a rolling thing starts to roll. The widest view in use: a 21:9 screen at
 // the widest zoom (0.5 x base: 2000 world px high, 4780 wide), the rider no further left than 16 % of the width (CAM.airMin)
@@ -3212,7 +3216,7 @@ const hz2Share = (x) => clamp(0.3 + 0.5 * (metresAt(x) - HZ2_UNLOCK.over) / (750
 World.prototype.pHz2 = function (c, kind) {
   const def = hz2Def(kind, this.cur.id); const seen = this.hz2Seen(kind); this.hz2Count[kind] = seen + 1; const easy = seen < 2 && !DBG.hz2Hard;
   if (easy) c.lead = Math.max(c.lead, c.v * 1.0); // calm before a first meeting
-  const o = def.fam === 'over' ? this.hz2Over(c, kind, def, easy) : def.fam === 'roll' ? this.hz2Roll(c, kind, def, easy) : def.fam === 'cross' ? this.hz2GiantX(c, kind, def, easy) : def.fam === 'chase' ? this.hz2GiantC(c, kind, def, easy) : this.hz2Timed(c, kind, def, easy);
+  const o = def.fam === 'over' ? this.hz2Over(c, kind, def, easy) : def.fam === 'grind' ? this.hz2Grind(c, kind, def, easy) : def.fam === 'roll' ? this.hz2Roll(c, kind, def, easy) : def.fam === 'cross' ? this.hz2GiantX(c, kind, def, easy) : def.fam === 'chase' ? this.hz2GiantC(c, kind, def, easy) : this.hz2Timed(c, kind, def, easy);
   if (easy) { this.straight(c.v * 0.8, 0.2); this.clearUntil = Math.max(this.clearUntil, this.last().x); } // and calm after
   if (this.hz2Log && this.hz2Log.length < 400) this.hz2Log.push([Math.round(o.x), kind]); else if (!this.hz2Log) this.hz2Log = [[Math.round(o.x), kind]];
   return o;
@@ -3224,6 +3228,46 @@ World.prototype.hz2Over = function (c, kind, def, easy) {
   this.haz2.push(o); o.hz = this.hazard({ type: 'over', x: o.x0, x1: o.x1, h: OVER_H, act: 'down', ref: o });
   this.heartLine(o.x0 - 40, Math.max(3, Math.round(span / 60) + 2), 60, 26); // low hearts: the line to take is under it
   this.clearUntil = Math.max(this.clearUntil, o.x1 + c.v * 0.35); this.runTo(this.clearUntil, this.flatter(0.2));
+  return o;
+};
+/* [M2-A] (round 26) the grind family: a piece that stands low on the slope and blocks it. There is no way under it: riding
+ * (or jumping too low) into it ends the run. A jump that comes down on its top is caught by its path like any rail: a grind
+ * along it with the usual score, sparks and sound, a drop or a hop at its end. (A rider whose jump carries past its far end has simply jumped it.)
+ * The top where the rider gets on is at most 60 px over the snow (a bench: 66; a plain jump clears every hazard up to 88).
+ * Geometry per kind, from the delivered art (art/<scene>/obstacles.svg, 2 units per world px): the art point (u0, vLine)
+ * is the uphill end of one section's grind line and (u1, vLine) its downhill end; that line stands `top` px over the snow
+ * at both ends (the whole group is moved down by that much and drawn BEFORE the terrain, so the snow covers the posts' and
+ * columns' feet and most of their height); a rope's line hangs `sag` px lower mid-span as drawn, x `ky` (the art is drawn
+ * at that share of its height: a flatter rope reads as one line to ride). nMax: the most sections in a row. crop: the part of the
+ * group that is drawn (the balcony without its house); mirror: from this art x the support is repeated, mirrored, at the
+ * uphill end. path: the path kind (its grind name in PATH_NAMES). Shield: the bubble lifts the rider onto the top
+ * (a grind, counted as a deflect); nothing shatters. */
+const GRIND = {
+  girder: { top: 40, sag: 0, u0: 60, u1: 540, vLine: 348, mirror: 440, nMax: 8, path: 'grGirder' }, // the lattice girder low over the snow, its columns behind the snow edge
+  liftrope: { top: 60, sag: 40, ky: 0.6, u0: 80, u1: 800, vLine: 290, nMax: 6, path: 'grRope' }, // the rope's ends 60 px up at the posts; as delivered it hangs 40 px lower mid-span, drawn at ky of its height: 24 px
+  mooringline: { top: 60, sag: 40, ky: 0.6, u0: 80, u1: 840, vLine: 290, nMax: 6, path: 'grRope' },
+  balcony: { top: 56, sag: 0, u0: 68, u1: 470, vLine: 277, crop: [58, 270, 412, 132], nMax: 9, path: 'grBalcony' } // slab, railing and pots only: the slab's foot 5 px into the snow, the railing's top is the line
+};
+for (const k in GRIND) { const G = GRIND[k]; G.sec = (G.u1 - G.u0) / 2; if (DBG.ropeSag && G.ky) G.ky = Number(DBG.ropeSag); /* (debug: 1 = the delivered sag, for the comparison pictures) */ G.sagPx = G.sag * (G.ky || 1); }
+// A jump that clears the front face flies on for 250 px (slow) to 1500 px (fast) past it, so a piece only one art section
+// long (200-380 px) could never be come down on. The piece is therefore the delivered section repeated end to end (a long
+// low girder on its columns, a rope from post to post, a row of balconies), from the face to a little past where a fast
+// rider's jump over the face lands; each section follows the snow between its own two ends.
+World.prototype.hz2Grind = function (c, kind, def, easy) {
+  const G = GRIND[kind]; const sec = G.sec;
+  const xa = this.forcedX(c, c.v * 0.6 + 300); this.runTo(xa - c.v * 0.5, this.flatter(0.22)); this.runTo(xa + 600, this.flatter(0.2));
+  const far = this.jumpLand(c, xa - c.v * 0.3, 0.2); const n = clamp(Math.ceil((far + 200 - xa) / sec), 3, G.nMax); const span = n * sec; const xb = xa + span; this.runTo(xb + 300, this.flatter(0.2));
+  const g = []; for (let i = 0; i <= n; i++) g.push(this.ry(xa + i * sec));
+  // the grind line: per section straight between the snow at its two ends (each art section is sheared to that chord), a rope lower mid-span
+  const line = (xx) => { const u = clamp((xx - xa) / sec, 0, n - 1e-6); const i = Math.floor(u); const f = u - i; return g[i] + (g[i + 1] - g[i]) * f - (G.top - G.sagPx * 4 * f * (1 - f)); };
+  const pts = []; const m = Math.round(span / 10); for (let i = 0; i <= m; i++) { const xx = xa + span * i / m; pts.push({ x: xx, y: line(xx) }); }
+  const p = this.span(pts, G.path, { endJump: true, hz2: true, lift: G.top });
+  const o = { fam: 'grind', kind, x: xa + span / 2, x0: xa, x1: xb, gy: this.ry(xa + span / 2), hh: G.top, ww: span, n, g, look: def.look, seed: c.rng(), easy, smashed: false, scene: this.cur.id, art: !!def.art, path: p, line };
+  // for the bots and the fairness monitor it is an obstacle at its front face, as high as its top there: the jump that
+  // clears that face comes down on the line
+  this.haz2.push(o); o.hz = this.hazard({ type: 'obs', x: xa, x1: xa + def.ww, h: def.hh, act: 'full', ref: o, grind: o });
+  this.heartsOnPath(p, 84, 34); // the hearts run along the top: the line to take
+  this.clearUntil = Math.max(this.clearUntil, xb + c.v * 0.35); this.railEndZone(c, p, 0.2); // (as a rail: the end pops the rider off)
   return o;
 };
 World.prototype.hz2Roll = function (c, kind, def, easy) {
@@ -3251,7 +3295,12 @@ World.prototype.hz2Timed = function (c, kind, def, easy) {
 };
 // pairs (from ~2:20): a ground hazard then an overhead one (jump, then stay down), or an overhead one then a timed or rolling one
 World.prototype.hz2Pair = function (c) {
-  const ks = (HZ2_SCENE[this.cur.id] || []).filter((k) => hz2Unlocked(k, this.last().x) && this.hz2Seen(k) >= 2); /* (giants never come in a pair) */ const over = ks.find((k) => HZ2[k].fam === 'over'); const other = ks.find((k) => HZ2[k].fam !== 'over');
+  const ks = (HZ2_SCENE[this.cur.id] || []).filter((k) => hz2Unlocked(k, this.last().x) && this.hz2Seen(k) >= 2); /* (giants never come in a pair) */ const over = ks.find((k) => HZ2[k].fam === 'over'); const other = ks.find((k) => HZ2[k].fam !== 'over' && HZ2[k].fam !== 'grind');
+  // [M2-A] a pair with a grind piece: the piece first (jump on, grind, come off), then, after its own clear stretch, the scene's
+  // other kind; never a ground obstacle right before its face (the landing from that jump would be the take-off for this one).
+  // Barcelona has no other kind: the planter follows the balcony
+  const grind = ks.find((k) => HZ2[k].fam === 'grind');
+  if (grind) { this.pHz2(c, grind); if (other) this.pHz2(c, other); else if (this.cur.id === 'barcelona') this.pObstacles(c, 'planter', 1, 60, 64, 62, 76); return true; }
   if (over && (!other || c.rng() < 0.5)) { const pk = PAIR_KIND[this.cur.id]; if (pk) this.pObstacles(c, pk, 1, 70, 76, 58, 70); else if (other) this.pHz2(c, other); else if (this.cur.id === 'barcelona') this.pObstacles(c, 'planter', 1, 60, 64, 62, 76); /* (round 26: the gate is gone; a planter, then the balcony) */ this.pHz2(c, over); return true; }
   if (over && other) { this.pHz2(c, over); this.pHz2(c, other); return true; }
   return false;
@@ -3296,6 +3345,7 @@ function hz2Hit(r, w, shield) {
     const o = w.haz2[i]; if (o.smashed) continue; let hit = false;
     if (o.giant) { if (giantHitTest(r, w, o)) { crash(r, o.kind); return true; } continue; } // (round 22) a giant roller: the Shield does not stop it
     if (o.fam === 'over') { if (hx < o.x0 || hx > o.x1 || r.att) continue; const u = o.under(hx); hit = hy < u && hy > u - (o.rope ? 400 : o.th + 140); } // the head above the underside: through it
+    else if (o.fam === 'grind') { if (r.att || r.x < o.x0 - 40 || r.x > o.x1 + 40) continue; hit = [[bx, by], [r.x, r.y - 4]].some(([px, py]) => px > o.x0 + 6 && px < o.x1 - 6 && py > o.line(px) + 12 && py < w.ry(px) + 6); } // [M2-A] inside its body: under the line, over the snow (a rider coming down on the line has been caught by its path before)
     else if (o.fam === 'roll') { if (o.passed || Math.abs(o.x - r.x) > 120 || r.att) continue; const cy = w.ry(o.x) - o.r; const rr = o.r * 0.82; hit = Math.hypot(bx - o.x, by - cy) < rr + 10 || Math.hypot(r.x - o.x, r.y - 4 - cy) < rr + 2; }
     else { if (Math.abs(o.x - r.x) > 80 || r.att) continue; if (!hz2Phase(o).on) continue; const gy = w.ry(o.x); const top = gy - o.hh * PHYS.hitH; hit = [[bx, by], [r.x, r.y - 4]].some(([px, py]) => Math.abs(px - o.x) < o.ww * 0.5 * PHYS.hitW + 6 && py > top && py < gy + 6); }
     if (!hit) continue;
@@ -3308,6 +3358,10 @@ function hz2Hit(r, w, shield) {
 // bubble down and under them; a jet or a spurt splashes off it
 function hz2Shield(r, o) {
   const how = HZ2[o.kind].shield; run.stats.effects.shield++; run.stats.smashes++; addChain(SCORE.smash, how === 'shatter' ? 'Smash' : 'Deflect');
+  if (o.fam === 'grind') { // [M2-A] the bubble rides up its face: the rider is set on the top and grinds on from there
+    const p = o.path; const s = p.sAtX(clamp(r.x, p.bx0 + 2, p.bx1 - 2)); const v = Math.max(320, r.grounded ? r.s : Math.hypot(r.vx, r.vy)); p.at(s, TMP); r.x = TMP.x; r.y = TMP.y; r.ang = TMP.a;
+    attach(r, p, s, v); r.rot = 0; r.rotF = 0; r.airT = 0; r.overGap = null; o.deflT = run.t; r.inv = Math.max(r.inv, 0.25); if (!demo) { popup('Deflect!', r.x, r.y - 90, '#7fd8ff'); Sound.smash(); }
+    for (let i = 0; i < 14; i++) spawn(r.x + 10, r.y + 10, 80 + Math.random() * 200, -Math.random() * 300, 0.6, 2 + Math.random() * 2, 'snow'); return; }
   if (how === 'shatter' || o.fam === 'roll') { o.smashed = true; const y = o.fam === 'over' ? o.under(r.x) - 10 : world.ry(o.x) - (o.r || 40); if (!demo) { Sound.smash(); popup('Smash!', r.x, y - 40, '#ffb340'); shake = Math.max(shake, 5); } for (let i = 0; i < 22; i++) spawn(o.fam === 'over' ? r.x : o.x, y, (Math.random() - 0.3) * 480, -Math.random() * 360, 0.8, 2 + Math.random() * 4, 'chunk'); return; }
   if (o.fam === 'over') { const u = o.under(r.x); r.y = Math.min(r.y, u + 62); if (r.vy < 260) r.vy = 260; } // pressed down under it
   o.deflT = run.t; if (!demo) { popup('Deflect!', r.x, r.y - 90, '#7fd8ff'); Sound.smash(); } r.inv = Math.max(r.inv, 0.25);
@@ -3335,16 +3389,25 @@ function dzRim(x, y0, y1) { ctx.fillStyle = DZ.rim; ctx.fillRect(x, Math.min(y0,
 // (the art re-drawn four times under a filter, with up to 70 repeated slices each) is made once, not every frame
 function drawHz2(o, P, t) {
   if (o.gone) return;
-  if (o.fam === 'over' && !o.giant && !HIDE.kind && wlDraw(o, (o.smashed ? 1 : 0) + (o.art ? 2 : 0), P, () => drawHz2Direct(o, P, t))) return;
+  if ((o.fam === 'over' || o.fam === 'grind') && !o.giant && !HIDE.kind && wlDraw(o, (o.smashed ? 1 : 0) + (o.art ? 2 : 0), P, () => drawHz2Direct(o, P, t))) return; // ([M2-A] a grind piece never moves either)
   drawHz2Direct(o, P, t);
 }
 function drawHz2Direct(o, P, t) {
   if (o.gone) return; const w = world; ctx.save(); if (o.smashed) ctx.globalAlpha = 0.18;
   if (HIDE.kind === o.kind && o.giant) { if (o.fam === 'cross') drawGiantChute(o, P, w); ctx.restore(); return; }
-  if (HIDE.kind === o.kind) { if (!drawHz2Art(o, P, t, w, true)) { if (o.fam === 'over') drawOver(o, P, t, w, true); else if (o.fam === 'roll') drawRoll(o, P, t, w, true); else drawTimed(o, P, t, w, true); } ctx.restore(); return; } // (the contrast check: the surroundings without the core)
+  if (HIDE.kind === o.kind) { if (!drawHz2Art(o, P, t, w, true)) { if (o.fam === 'over') drawOver(o, P, t, w, true); else if (o.fam === 'grind') drawGrind(o, P, t, w, true); else if (o.fam === 'roll') drawRoll(o, P, t, w, true); else drawTimed(o, P, t, w, true); } ctx.restore(); return; } // (the contrast check: the surroundings without the core)
   if (o.giant) { drawGiant(o, P, t, w); ctx.restore(); return; }
-  if (!drawHz2Art(o, P, t, w)) switch (o.fam) { case 'over': drawOver(o, P, t, w); break; case 'roll': drawRoll(o, P, t, w); break; default: drawTimed(o, P, t, w); }
+  if (!drawHz2Art(o, P, t, w)) switch (o.fam) { case 'over': drawOver(o, P, t, w); break; case 'grind': drawGrind(o, P, t, w); break; case 'roll': drawRoll(o, P, t, w); break; default: drawTimed(o, P, t, w); }
   ctx.restore();
+}
+// [M2-A] a grind piece without its art (a scene without the file, or the file still loading): a plain solid body from the
+// line down to the snow (no gap that reads as a way through), striped and rimmed on the face the rider comes to.
+// back: the surroundings only (the contrast check): its contact shadow
+function drawGrind(o, P, t, w, back) {
+  const ga = w.ry(o.x0); const gb = w.ry(o.x1); dzShadow(o.x0, o.x1, w.ry(o.x), 1); if (back) return;
+  ctx.fillStyle = dzBody(P, o.look === 'rope' ? [40, 40, 50] : o.look === 'balcony' ? [150, 96, 84] : [60, 66, 96]);
+  ctx.beginPath(); ctx.moveTo(o.x0, ga + 10); for (let xx = o.x0; xx < o.x1; xx += 12) ctx.lineTo(xx, o.line(xx)); ctx.lineTo(o.x1, o.line(o.x1)); ctx.lineTo(o.x1, gb + 10); ctx.closePath(); ctx.fill();
+  const top = o.line(o.x0); dzStripes(o.x0, top + 3, 12, Math.max(4, ga - top)); dzRim(o.x0 - 1, top, ga + 4);
 }
 // (round 21/22) the delivered art as the hazard's core: the scene's surroundings behind (code, only what the art does not
 // already bring: no second set of posts, abutments, columns, walls or ball sources), the group sheared to the slope (balls
@@ -3359,8 +3422,20 @@ function drawHz2Art(o, P, t, w, hide) {
   const rec = (g) => { const r = Art.rec(obstSrc(o.scene, g)); return r && r.vb ? r : null; };
   const put = (g, ux, uy, kk) => { const src = obstSrc(o.scene, g); const vb = Art.rec(src).vb; ctx.save(); ctx.translate((vb[0] - ux) * kk, (vb[1] - uy) * kk); const ok = artPart(src, vb[0], vb[1], vb[2], vb[3], kk); ctx.restore(); return ok; };
   const ow = Math.max(1.4, 1.5 / ((cam && cam.s) || 1)); // the outline: ~1.5 screen px
-  const outlined = (fn) => { if (ctx.filter !== undefined && !SKIP.has('rim')) { ctx.save(); ctx.filter = 'brightness(0.2) saturate(1.4)'; for (const [dx, dy] of [[ow, 0], [-ow, 0], [0, -ow], [0, ow]]) { ctx.save(); ctx.translate(dx, dy); fn(); ctx.restore(); } ctx.restore(); ctx.filter = 'none'; } fn(); };
+  let dark = false; // (true while the outline's darkened copies are drawn)
+  const outlined = (fn) => { if (ctx.filter !== undefined && !SKIP.has('rim')) { ctx.save(); ctx.filter = 'brightness(0.2) saturate(1.4)'; dark = true; for (const [dx, dy] of [[ow, 0], [-ow, 0], [0, -ow], [0, ow]]) { ctx.save(); ctx.translate(dx, dy); fn(); ctx.restore(); } dark = false; ctx.restore(); ctx.filter = 'none'; } fn(); };
   const count = () => { if (!hide) Art.stats.obstArt = (Art.stats.obstArt || 0) + 1; return true; };
+  if (o.fam === 'grind') { // [M2-A] the delivered section, repeated end to end, moved down so that its grind line stands GRIND.top over the snow, each section sheared to the snow between its ends; drawn before the terrain (drawWorld), so the snow covers what is below
+    const G = GRIND[o.kind]; if (!rec(A.g)) return false; const src = obstSrc(o.scene, A.g); const ky = G.ky || 1;
+    dzShadow(o.x0, o.x1, w.ry(o.x), 1); if (hide) return true;
+    const part = () => { if (G.crop) { ctx.save(); ctx.translate((G.crop[0] - G.u0) * k, (G.crop[1] - G.vLine) * k); artPart(src, G.crop[0], G.crop[1], G.crop[2], G.crop[3], k); ctx.restore(); } else put(A.g, G.u0, G.vLine, k); };
+    const body = () => { for (let i = 0; i < o.n; i++) { ctx.save(); ctx.translate(o.x0 + i * G.sec, o.g[i] - G.top); ctx.transform(1, (o.g[i + 1] - o.g[i]) / G.sec, 0, ky, 0, 0); // the origin: the section's uphill end of the line = the art point (u0, vLine)
+      part(); if (G.mirror && i === 0) { ctx.save(); ctx.translate(G.sec, 0); ctx.scale(-1, 1); ctx.beginPath(); ctx.rect((G.mirror - G.u0) * k, -400, (G.u1 - G.mirror) * k + 12, 1400); ctx.clip(); part(); ctx.restore(); } // the art's own support again at the uphill end
+      ctx.restore(); } };
+    outlined(body);
+    dzRim(o.x0 - 1, o.g[0] - G.top, o.g[0] + 4); // the bright rim on the face the rider comes to
+    return count();
+  }
   if (o.fam === 'over') {
     if (!rec(A.g)) return false; drawOver(o, P, t, w, 'art'); if (hide) return true;
     const gy0 = w.ry(o.x0); const sl = (w.ry(o.x1) - gy0) / Math.max(1, o.x1 - o.x0); const u0 = A.gap ? A.gap[0] : A.rope[0];
@@ -3369,7 +3444,12 @@ function drawHz2Art(o, P, t, w, hide) {
     const span = A.gap ? (A.gap[1] - A.gap[0]) * k : 0; const rb = rec(A.g); const vb = rb.vb; const src = obstSrc(o.scene, A.g);
     // a piece the art cuts off straight at its top (y = 0: icicles from the roof, a trunk, a house wall) goes on upwards: its
     // top slice repeated; a level piece's supports reach down to the snow below them: their bottom slice repeated
-    const slice = (v0, h, dy, n) => { const st = h - 4; for (let i = 1; i <= n; i++) { ctx.save(); ctx.translate((vb[0] - u0) * k, (v0 - 600) * k + dy * i * st * k); artPart(src, vb[0], v0, vb[2], h, k); ctx.restore(); } }; // (the slices overlap: no seams)
+    const slice = (v0, h, dy, n) => { const st = h - 4;
+      // (round 26, found with the sign tests) the outline's darkened copies of the continuation: ONE stretched slice each (the
+      // silhouette of a straight continuation is the same). They were n filtered draws per copy = 280 a frame for the icicles
+      // and the low branch: over a second per frame without a graphics card, in every version since round 22
+      if (dark) { ctx.save(); ctx.translate((vb[0] - u0) * k, (v0 - 600) * k + (dy < 0 ? -n * st * k : st * k)); ctx.scale(1, (n * st + h - st) / h); artPart(src, vb[0], v0, vb[2], h, k); ctx.restore(); return; }
+      for (let i = 1; i <= n; i++) { ctx.save(); ctx.translate((vb[0] - u0) * k, (v0 - 600) * k + dy * i * st * k); artPart(src, vb[0], v0, vb[2], h, k); ctx.restore(); } }; // (the slices overlap: no seams)
     const drop = lvl ? Math.max(0, w.ry(o.x0 + (vb[0] + vb[2] - u0) * k) - gy0) : 0; // how far the snow falls away under the far end
     // (round 23) a support that must reach lower snow is one taller column: the art above its shaft row as drawn, the part
     // below (the base) moved down to the snow, the shaft row (A.shaft, a uniform stretch of it) repeated in between
@@ -3413,33 +3493,7 @@ function drawOver(o, P, t, w, back) { // back: the surroundings only; 'art': the
   const gL = w.ry(L); const gR = w.ry(Rr);
   dzShadow(L, Rr, gy, 1);
   switch (o.look) {
-    case 'rope': {
-      const moor = o.kind === 'mooringline'; const steel = dzBack(P, moor ? [104, 84, 66] : [70, 80, 96]);
-      if (moor) { // a quay crane post on the left, a moored boat's mast on the right (its hull behind the quay edge); the art brings its own posts
-        ctx.fillStyle = steel; if (!art) ctx.fillRect(L - 12, gL - 250, 18, 262); ctx.fillRect(L - 12, gL - 250, 120, 10); ctx.fillRect(L + 96, gL - 250, 4, 60); ctx.fillRect(L - 60, gL - 250, 50, 10); ctx.fillRect(L - 66, gL - 252, 14, 30);
-        ctx.fillStyle = dzBack(P, [60, 70, 84]); ctx.beginPath(); ctx.moveTo(Rr - 40, gR + 14); ctx.lineTo(Rr + 150, gR + 14); ctx.lineTo(Rr + 170, gR - 22); ctx.lineTo(Rr - 56, gR - 22); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = steel; if (!art) { ctx.fillRect(Rr - 4, gR - 300, 8, 290); ctx.fillRect(Rr - 30, gR - 240, 60, 5); }
-      } else { // two lattice lift pylons ((round 26) the lift hut beside the right one is gone: a house on the track plane)
-        if (!art) for (const px of [L, Rr]) { const g = w.ry(px); ctx.fillStyle = steel; ctx.beginPath(); ctx.moveTo(px - 14, g + 12); ctx.lineTo(px - 5, g - 190); ctx.lineTo(px + 5, g - 190); ctx.lineTo(px + 14, g + 12); ctx.closePath(); ctx.fill(); ctx.fillRect(px - 26, g - 196, 52, 8); ctx.fillStyle = snow; ctx.fillRect(px - 27, g - 200, 54, 4); }
-      }
-      if (back) break;
-      // the danger posts in front: striped near their tops, rimmed on the left
-      for (const px of [L, Rr]) { const g = w.ry(px); ctx.fillStyle = dzBody(P, moor ? [110, 84, 64] : [60, 66, 80]); ctx.fillRect(px - 7, g - 158, 14, 170); dzStripes(px - 7, g - 150, 14, 40); dzRim(px - 7, g - 158, g + 10); ctx.fillStyle = snow; ctx.fillRect(px - 9, g - 162, 18, 5); }
-      // the rope: thick and dark, with warning flags along it
-      ctx.strokeStyle = dzBody(P, [40, 40, 50], 0.6); ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); for (let xx = L; xx <= Rr; xx += 12) { const y = o.under(xx) - 3; if (xx === L) ctx.moveTo(xx, y); else ctx.lineTo(xx, y); } ctx.stroke();
-      ctx.strokeStyle = DZ.rim; ctx.lineWidth = 1.5; ctx.beginPath(); for (let xx = L; xx <= Rr; xx += 12) { const y = o.under(xx) - 6.5; if (xx === L) ctx.moveTo(xx, y); else ctx.lineTo(xx, y); } ctx.stroke();
-      for (let xx = L + 26, k = 0; xx < Rr - 16; xx += 30, k++) { const y = o.under(xx); ctx.fillStyle = moor ? ['#d8584a', '#f2d36b', '#5aa0b0'][k % 3] : (k % 2 ? DZ.warnA : DZ.warnB); ctx.beginPath(); ctx.moveTo(xx - 8, y - 1); ctx.lineTo(xx + 8, y - 1); ctx.lineTo(xx, y + 16); ctx.closePath(); ctx.fill(); }
-      if (!moor) { ctx.fillStyle = dzBody(P, [200, 90, 60], 0.2); for (let xx = L + 70; xx < Rr - 50; xx += 110) { const y = o.under(xx); ctx.fillRect(xx - 2, y, 4, 20); ctx.fillRect(xx - 12, y + 18, 24, 4); } } // T-bar hangers
-      break; }
-    case 'girder': { // a little footbridge: stone abutments on both sides, a lattice girder over the track, a handrail
-      if (art) break; // the art: its own column, mirrored at the left end
-      const stone = dzBack(P, [150, 140, 150]); ctx.fillStyle = stone; ctx.beginPath(); ctx.moveTo(L - 70, gL + 12); ctx.lineTo(L - 70, u - th - 4); ctx.lineTo(L, u - th - 4); ctx.lineTo(L, gL + 12); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(Rr, gR + 12); ctx.lineTo(Rr, u - th - 4); ctx.lineTo(Rr + 70, u - th - 4); ctx.lineTo(Rr + 70, gR + 12); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = snow; ctx.fillRect(L - 72, u - th - 8, 74, 5); ctx.fillRect(Rr - 2, u - th - 8, 74, 5);
-      if (back) break;
-      const iron = dzBody(P, [60, 60, 90]); ctx.fillStyle = iron; ctx.fillRect(L, u - th, Rr - L, th); ctx.fillRect(L - 70, u - th - 34, Rr - L + 140, 3); for (let xx = L - 66; xx <= Rr + 66; xx += 22) ctx.fillRect(xx, u - th - 34, 3, 34);
-      ctx.strokeStyle = rgbStr(mixRgb(P.mid, P.dark, 0.2)); ctx.lineWidth = 2; ctx.beginPath(); for (let xx = L + 4; xx < Rr - 10; xx += 22) { ctx.moveTo(xx, u - 9); ctx.lineTo(xx + 11, u - th + 3); ctx.lineTo(xx + 22, u - 9); } ctx.stroke();
-      dzStripes(L, u - 8, Rr - L, 8); dzRim(L, u - th, u); ctx.fillStyle = snow; ctx.fillRect(L - 3, u - th - 4, Rr - L + 6, 4);
-      break; }
+    // (round 26, M2-A) the rope (lift rope, mooring line), girder and balcony looks are gone from here: those four kinds are grind pieces (drawGrind, drawHz2Art)
     case 'stalactite': { // a lower piece of the cave roof over the track, a thick ice column hanging from it
       const top = art ? gy - 306 : Math.min(gy - 470, u - 210); const roof = dzBack(P, [40, 50, 80]); ctx.fillStyle = roof; ctx.beginPath(); ctx.moveTo(L - 120, top - 120); ctx.lineTo(Rr + 120, top - 120); ctx.lineTo(Rr + 90, top - 20); ctx.lineTo(Rr + 30, top + 10); ctx.lineTo(L - 30, top + 10); ctx.lineTo(L - 100, top - 30); ctx.closePath(); ctx.fill();
       if (back) break;
@@ -3477,21 +3531,6 @@ function drawOver(o, P, t, w, back) { // back: the surroundings only; 'art': the
       if (back) break;
       ctx.fillStyle = dzBody(P, [150, 70, 56], 0.4); ctx.beginPath(); ctx.moveTo(L, u); ctx.lineTo(Rr - 10, u + 2); ctx.lineTo(Rr + 10, u - th - 30); ctx.lineTo(Rr - 30, u - th - 20); ctx.lineTo(L + 16, u - th); ctx.closePath(); ctx.fill();
       ctx.fillStyle = rgbStr(P.dark, 0.35); ctx.fillRect(L + 4, u - 12, Rr - L - 14, 4); dzStripes(L + 2, u - 7, Rr - L - 14, 7); dzRim(L, u - th + 2, u); ctx.fillStyle = snow; ctx.fillRect(L + 14, u - th - 4, Rr - L - 20, 5); break; }
-    case 'balcony': { // a whole house front on the right, the low balcony jutting out over the track
-      if (art) { // (round 23) the art brings the house's corner strip; the house itself goes on downhill behind it: a facade in the
-        // wall's colours, three storeys, shuttered windows like the art's, a cornice and a tiled roof
-        const g0 = w.ry(L); const hx0 = L + 186; const hw = 430; const roof = g0 - 340; const wallC = rgbStr(mixRgb(mixRgb([222, 150, 128], P.deep, 0.18), P.mid, 0.12));
-        ctx.fillStyle = wallC; ctx.beginPath(); ctx.moveTo(hx0, roof); ctx.lineTo(hx0 + hw, roof); ctx.lineTo(hx0 + hw, w.ry(hx0 + hw) + 12); for (let xx = hx0 + hw; xx >= hx0; xx -= 40) ctx.lineTo(xx, w.ry(xx) + 12); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = rgbStr(mixRgb([170, 90, 70], P.deep, 0.25)); ctx.fillRect(hx0 - 6, roof - 14, hw + 12, 14); ctx.fillStyle = rgbStr(mixRgb([150, 70, 52], P.deep, 0.3)); ctx.beginPath(); ctx.moveTo(hx0 - 10, roof - 14); ctx.lineTo(hx0 + hw + 10, roof - 14); ctx.lineTo(hx0 + hw - 30, roof - 56); ctx.lineTo(hx0 + 30, roof - 56); ctx.closePath(); ctx.fill(); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(hx0 + 26, roof - 60, hw - 52, 5);
-        const shut = rgbStr(mixRgb([70, 110, 100], P.deep, 0.3)); const glass = rgbStr(mixRgb([60, 60, 80], P.deep, 0.3));
-        for (let r2 = 0; r2 < 3; r2++) for (let c2 = 0; c2 < 4; c2++) { const wx = hx0 + 90 + c2 * 88; const wy = roof + 36 + r2 * 104; if (r2 === 2 && c2 === 1) { ctx.fillStyle = rgbStr(mixRgb([90, 60, 50], P.dark, 0.3)); ctx.fillRect(wx, w.ry(wx) - 92, 40, 92); continue; } if (wy + 56 > w.ry(wx) - 10) continue; ctx.fillStyle = glass; ctx.fillRect(wx + 8, wy, 26, 52); ctx.fillStyle = shut; ctx.fillRect(wx, wy, 8, 52); ctx.fillRect(wx + 34, wy, 8, 52); ctx.fillStyle = rgbStr(mixRgb(P.snowTop, [230, 200, 190], 0.3)); ctx.fillRect(wx - 4, wy + 52, 50, 5); }
-        break; }
-      const wall = dzBack(P, [214, 150, 120]); const hx = Rr - 8; const gH = Math.max(gR, w.ry(hx + 210)); ctx.fillStyle = wall; ctx.fillRect(hx, u - 330, 210, gH - u + 342); ctx.fillStyle = dzBack(P, [150, 90, 70]); ctx.fillRect(hx - 8, u - 342, 226, 14);
-      ctx.fillStyle = rgbStr(mixRgb([60, 70, 90], P.dark, 0.3)); for (let r2 = 0; r2 < 3; r2++) for (let c2 = 0; c2 < 3; c2++) if (!(r2 === 2 && c2 === 0)) ctx.fillRect(hx + 24 + c2 * 64, u - 300 + r2 * 96, 30, 50); ctx.fillStyle = rgbStr(mixRgb([90, 60, 50], P.dark, 0.3)); ctx.fillRect(hx + 84, gR - 80, 40, 92);
-      if (back) break;
-      ctx.fillStyle = dzBody(P, [150, 96, 70], 0.38); ctx.fillRect(L, u - 14, Rr - L + 8, 14); for (let xx = L; xx < Rr; xx += 9) { ctx.fillStyle = MOSAIC[(hash(xx * 0.3) * MOSAIC.length) | 0]; ctx.fillRect(xx, u - 12, 8, 4); }
-      ctx.strokeStyle = dzBody(P, [40, 34, 50], 0.5); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(L, u - 14); ctx.lineTo(L, u - th - 14); ctx.lineTo(Rr, u - th - 14); for (let xx = L + 10; xx < Rr; xx += 12) { ctx.moveTo(xx, u - 14); ctx.lineTo(xx, u - th - 14); } ctx.stroke();
-      ctx.fillStyle = rgbStr(mixRgb([90, 130, 80], P.dark, 0.3)); ctx.beginPath(); ctx.arc(L + 30, u - th - 16, 10, 0, TAU); ctx.arc(L + 80, u - th - 18, 12, 0, TAU); ctx.fill(); dzStripes(L, u - 6, Rr - L, 6); dzRim(L, u - th - 14, u); ctx.fillStyle = snow; ctx.fillRect(L - 2, u - th - 17, Rr - L, 4); break; }
   }
 }
 // (round 26: the source uphill of a rolling thing (a cornice, a log stack, a barrel rack, a scree chute, a lava vent) is no
@@ -4131,7 +4170,7 @@ function attach(r, p, s, v) {
   r.grounded = false; r.angV = 0; r.coyote = 0;
   if (p.mode === 'loop') { if (run.stats.firstLoopT == null) run.stats.firstLoopT = Math.round(run.t * 10) / 10; if (!demo) Sound.whoosh(); }
 }
-const PATH_NAMES = { deck: 'Deck grind', liftCable: 'Cable ride', roof: 'Rooftop ride', iceArch: 'Ice arch ride', inrun: 'In-run', shipDeck: 'Deck ride', walkway: 'Walkway ride', glassRoof: 'Glass roof ride', aqueduct: 'Aqueduct ride', track: 'Track grind', pipe: 'Pipe grind', iceDeck: 'Ice bridge ride', tube: 'Tube ride', wallFace: 'Wall ride', rope: 'Rope bridge', slopeRail: 'Rail grind', bench: 'Bench grind', railing: 'Rail grind', balustrade: 'Balustrade grind', mosaic: 'Mosaic grind', gunwale: 'Deck grind', log: 'Log ride', arch: 'Arch ride', rockbridge: 'Rock bridge', aurora: 'Aurora ride' };
+const PATH_NAMES = { grGirder: 'Girder grind', grRope: 'Rope grind', grBalcony: 'Balcony grind', /* [M2-A] the grind hazards' tops */ deck: 'Deck grind', liftCable: 'Cable ride', roof: 'Rooftop ride', iceArch: 'Ice arch ride', inrun: 'In-run', shipDeck: 'Deck ride', walkway: 'Walkway ride', glassRoof: 'Glass roof ride', aqueduct: 'Aqueduct ride', track: 'Track grind', pipe: 'Pipe grind', iceDeck: 'Ice bridge ride', tube: 'Tube ride', wallFace: 'Wall ride', rope: 'Rope bridge', slopeRail: 'Rail grind', bench: 'Bench grind', railing: 'Rail grind', balustrade: 'Balustrade grind', mosaic: 'Mosaic grind', gunwale: 'Deck grind', log: 'Log ride', arch: 'Arch ride', rockbridge: 'Rock bridge', aurora: 'Aurora ride' };
 function catchPath(r, p, s) {
   if (p.bounce) { bounceOff(r, p); return; } // (round 19) an awning throws the rider on
   landingTricks(r, 0);
@@ -4591,9 +4630,30 @@ function baseScale() { return H > W ? Math.max(0.3, H / 1590) : Math.max(0.3, H 
 // (round 19) the camera: an ordinary jump never zooms (the camera pans); zoom follows only the speed (slowly) and big
 // features: big airs and launches, structures and set pieces, the loop. A big feature's zoom-out starts on its approach
 // (world.camF: lip, landing, top and bottom of its flight, registered at generation), eases, holds until 0.8 s after the
-// landing, and does not zoom in between features less than 4 s apart. The scale moves at most 10 %/s out and 6 %/s in, its
+// landing, and does not zoom in between features less than 4 s apart ([M2-D]: see CAMZ). The scale moves at most 10 %/s out and 6 %/s in ([M2-D]: 14 and 16 %/s), its
 // rate itself eased (no step), slowing ahead of the target (no overshoot), and never reverses twice within 2.5 s.
-const CAM = { out: 0.10, in: 0.06, acc: 0.22, hold: 0.8, gap: 4, flip: 3.0, appr: 2.4, sx: [0.22, 0.38], sxHard: [0.2, 0.42], airMin: 0.16, airMinP: 0.08, wxAir: 6 }; // (round 22) sx: the rider's band across the width (outside the loop) // (flip: 2.5 s plus a margin)
+const CAM = { out: 0.14, in: Number(DBG.camIn) > 0 ? Number(DBG.camIn) : 0.16 /* [M2-D] were 0.10 and 0.06: a pull-back is over sooner, the view is back from a feature promptly */, acc: 0.22, hold: 0.8, gap: 4, flip: 3.0, appr: 2.4, sx: [0.22, 0.38], sxHard: [0.2, 0.42], airMin: 0.16, airMinP: 0.08, wxAir: 6 }; // (round 22) sx: the rider's band across the width (outside the loop) // (flip: 2.5 s plus a margin)
+// [M2-D] (round 26, the client: "it almost instantly zooms out really far; stay closer, and only zoom out when really fast")
+// The view stays at its base zoom and pulls back only for what it must show:
+// - speed: a ground obstacle and its warning sign come into view at least CAMZ.lead s before the rider reaches them
+//   (0.9 s; a phone 0.65 s, CAMZ.leadP: a phone cannot have a close view and 0.9 s at once, see the round notes). The
+//   view's reach ahead of the rider is (1 - his place across the width) x W / scale. A phone first moves the rider left
+//   (CAMZ.sxP: from 25 % to 14 % of the width), then both zoom to reach / (lead x speed + edge), never further out than
+//   min / minP x base. The speed used follows a rising speed quickly (up), a falling one slowly (down), held in the
+//   air; the speed's zoom moves only when the rule's value leaves a narrow window around it (`dead`: no breathing
+//   with every bump), except at the base zoom, which is always reached.
+// - a big air (world.camF): only as far as its landing needs to be in view CAMZ.land s before touchdown (camFall),
+//   starting only as early as that pull-back takes (camAppr); a drop off a path's end the same. A structure or set
+//   piece: its fit, never below feat x base (featP on a phone). The loop and the big ski hill (deep) take what they need.
+// - the way back in (CAM.in) goes on through ordinary jumps (an ordinary jump never pulls back); it waits `after` s
+//   after a big feature (whose own frame already lasts CAM.hold s past the landing); in any other flight it goes only
+//   as far as that flight's own landing needs; and if the next big air's frame starts within gap2 s it only goes as
+//   far as that one will need (a structure within gap s holds it).
+// - at: the rider's place down the view in a tall fall (measured, 41-43 %); fall: there the pan may accelerate at
+//   fall x gravity (at the closer zoom gravity on screen is more than CAMY.a); pause: how fast a pull-back under way
+//   stops when an ordinary jump begins.
+const CAMZ = { lead: Number(DBG.camLead) > 0 ? Number(DBG.camLead) : 0.9, leadP: Number(DBG.camLeadP) > 0 ? Number(DBG.camLeadP) : 0.65, edge: 24, edgeP: DBG.camEdge != null ? Number(DBG.camEdge) : 8, after: DBG.camAfter != null ? Number(DBG.camAfter) : 0.3, up: 3, down: 0.5, min: 0.62, minP: Number(DBG.camMinP) > 0 ? Number(DBG.camMinP) : 0.6,
+  sxP: [0.25, DBG.camSxP != null ? Number(DBG.camSxP) : 0.14], feat: 0.9, featP: 0.86, deep: 0.62, gap: 1.2, land: 0.5, at: Number(DBG.camAt) > 0 ? Number(DBG.camAt) : 0.42, pause: 0.8, fall: 1.25, fallAir: 0.95 /* [M2-D] the tall-fall limit only in a flight of at least this long (an ordinary jump is shorter: tests/camera.js) */, dead: [DBG.camDead != null ? Number(DBG.camDead) : 0.05, DBG.camDead2 != null ? Number(DBG.camDead2) : 0.02], gap2: DBG.camGap2 != null ? Number(DBG.camGap2) : 2.6 };
 // (round 20) where the rider comes down: the snow, or a rideable (a rail, a bench, a structure's deck) the flight meets
 // from above, as the catch does (the camera's landing reference; the ground alone sent the view down past a rail)
 function camLanding(r, w, x0, y0, vx0, vy0, skip) {
@@ -4606,22 +4666,37 @@ function camLanding(r, w, x0, y0, vx0, vy0, skip) {
   }
   return { x, y, t: 3, open: true };
 }
+// [M2-D] the scale at which the landing of a flight that falls D px from its top is in view CAMZ.land s before touchdown:
+// the rider comes down at sqrt(2 G D), so that long before it he is still h above the landing; in a fall the pan has him
+// at about CAMZ.at of the view height (measured: 41-43 %), the landing must be inside the bottom edge.
+function camFall(D) { const d = Math.max(60, D); const h = Math.min(d, Math.sqrt(2 * G0 * d) * CAMZ.land - 0.5 * G0 * CAMZ.land * CAMZ.land); return H * (0.98 - CAMZ.at) / (h + 35); }
+// [M2-D] how long before its lip a big air's frame starts: as long as its pull-back takes at the zoom-out rate, less the
+// first 0.6 s of the flight (0.4 s at least; the big ski hill keeps CAM.appr). Was CAM.appr = 2.4 s for every big air.
+function camAppr(f) { if (f.deep) return CAM.appr; if (f.ap == null || f.apH !== H) { const z = clamp(camFall((f.bot - f.top) * 0.92) / baseScale(), CAMZ.min, 1); f.ap = clamp(Math.log(1 / z) / CAM.out - 0.2, 0.4, CAM.appr); f.apH = H; } return f.ap; }
 function camFeature(w, gx, v) {
-  for (let i = 0; i < w.camF.length; i++) { const f = w.camF[i]; if (gx > f.xl - v * CAM.appr && gx < f.xb + v * CAM.hold) return f; }
+  for (let i = 0; i < w.camF.length; i++) { const f = w.camF[i]; if (gx > f.xl - v * camAppr(f) && gx < f.xb + v * CAM.hold) return f; } // [M2-D] an ordinary big air's frame starts CAMZ.appr s ahead (was CAM.appr = 2.4 s for all)
   return null;
 }
 function updateCamera(dt) {
   const r = R; const w = world;
   cam.px = cam.x; cam.py = cam.y; cam.ps = cam.s;
   const spd = r.att ? r.att.v : Math.hypot(r.vx, r.vy); const v = Math.max(500, r.att ? r.att.v : r.grounded ? r.s : r.vx);
-  const f = r.crashed ? cam.spdF : clamp((spd - 800) / 900, 0, 1);
-  if (r.grounded || r.att) cam.spdF += (f - cam.spdF) * Math.min(1, dt * 0.5); // the speed's own zoom is slow, and holds in the air (a jump never zooms)
   const portrait = H > W; const base = baseScale();
-  let ts = base * (1 - (portrait ? 0.3 : 0.1) * cam.spdF); // (a phone's narrow view pulls back a little more with speed, slowly: fast jumps land in view)
+  // [M2-D] the speed the zoom answers to: quickly up, slowly down, held in the air (a jump never zooms)
+  if (r.grounded || r.att || cam.vZ == null) { const z0 = cam.vZ == null ? spd : cam.vZ; cam.vZ = z0 + (spd - z0) * Math.min(1, dt * (spd > z0 ? CAMZ.up : CAMZ.down)); }
+  const zMin = base * (portrait ? CAMZ.minP : CAMZ.min); const need = (portrait ? CAMZ.leadP : CAMZ.lead) * cam.vZ + (portrait ? CAMZ.edgeP : CAMZ.edge); // the reach ahead of the rider the rule asks for at this speed
+  // a phone first gains reach by moving the rider left (from 25 % of the width to CAMZ.sxP[1]), then by zooming
+  const sxT = portrait ? clamp(1 - need * base / W, CAMZ.sxP[1], CAMZ.sxP[0]) : 0.3 - 0.03 * cam.spdF; cam.sxP = cam.sxP == null ? sxT : cam.sxP + (sxT - cam.sxP) * Math.min(1, dt * 1.5);
+  let ts = clamp((1 - sxT) * W / need, zMin, base); // the scale that shows a point `lead` s ahead (was: 1 - 0.1 / 0.3 x a speed factor from 800 px/s on)
+  // no breathing with the speed: the speed's zoom moves only when the rule's value leaves a narrow window around it
+  // (CAMZ.dead: at most 2 % closer than the rule asks, at most 5 % further out)
+  cam.zV = cam.zV == null || ts >= base - 1e-6 ? ts : clamp(cam.zV, ts * (1 - CAMZ.dead[0]), ts * (1 + CAMZ.dead[1])); ts = clamp(cam.zV, zMin, base); // (at the base zoom the window is closed: the view comes all the way back)
+  let why = ts < base - 1e-6 ? 'speed' : 'base'; const tsV = ts;
+  if (!r.crashed) cam.spdF = clamp((base - ts) / Math.max(1e-6, base - zMin), 0, 1); // (how far the speed has pulled the view back, 0..1: the rider's place across the width follows it)
   if (r.grounded || r.att || !cam.vS) cam.vS = (cam.vS || spd) + (spd - (cam.vS || spd)) * Math.min(1, dt * 0.5); // (round 20) the speed, followed slowly and held in the air
-  const riderSX0 = portrait ? 0.25 : 0.3 - 0.03 * cam.spdF; /* (the phone: a little further left) */ const riderSY = portrait ? 0.62 : 0.64; // (round 22) the rider at ~30 % of the width (27 % at speed) on desktop and phone: the look-ahead comes from that fixed place and the speed's pull-back, not from pushing the rider to the edge
+  const riderSX0 = portrait ? cam.sxP : 0.3 - 0.03 * cam.spdF; /* (the phone: a little further left) */ const riderSY = portrait ? 0.62 : 0.64; // (round 22) the rider at ~30 % of the width (27 % at speed) on desktop and phone: the look-ahead comes from that fixed place and the speed's pull-back, not from pushing the rider to the edge
   const chaseOn = !r.crashed && typeof giantChaseOn === 'function' && giantChaseOn(w, r); cam.chaseK = clamp((cam.chaseK || 0) + (chaseOn ? 1 : -1) * dt / 0.8, 0, 1); // (round 23) a chasing giant: the rider eases to ~47 % of the width (and back) so the ball rolls into view behind
-  const SX = cam.chaseK > 0 ? [lerp(CAM.sx[0], 0.4, cam.chaseK), lerp(CAM.sx[1], 0.52, cam.chaseK)] : CAM.sx;
+  const sx0 = portrait ? Math.min(CAM.sx[0], cam.sxP - 0.01) : CAM.sx[0]; /* [M2-D] the phone's band follows its rider shift */ const SX = cam.chaseK > 0 ? [lerp(sx0, 0.4, cam.chaseK), lerp(CAM.sx[1], 0.52, cam.chaseK)] : portrait ? [sx0, CAM.sx[1]] : CAM.sx;
   const riderSX = lerp(riderSX0, 0.47, cam.chaseK || 0);
   const gx = r.crashed ? r.cx : r.x;
   cam.sx += (gx - cam.sx) * Math.min(1, dt * 6);
@@ -4637,20 +4712,23 @@ function updateCamera(dt) {
   const ahead = w.ry(gx + 520) - w.ry(gx);
   if (loop && !r.crashed) {
     const span = 2 * loop.R + 320; const wide = loop.drift + 2 * loop.R + (portrait ? 200 : 560); big = true;
-    ts = Math.min(ts, H * (portrait ? 0.55 : 0.82) / span, W * 0.95 / wide, H * 0.17 / loop.R); // (round 20: the rider-anchored frame keeps the rider inside 30-68 % all round the loop)
+    ts = Math.min(ts, H * (portrait ? 0.55 : 0.82) / span, W * 0.95 / wide, H * 0.17 / loop.R); why = 'loop'; // (round 20: the rider-anchored frame keeps the rider inside 30-68 % all round the loop)
     const near = Math.min(clamp((gx - (loop.entryX - 1700)) / 900, 0, 1), clamp((loop.xe + loop.drift + loop.R + 250 - gx) / 1300, 0, 1)); cam.loopK = near; // (round 22: and back out over its last 1300 px, no snap)
     tx = lerp(gx + (0.5 - riderSX) * W / cam.s, loop.xe + loop.drift / 2 + 40, near); ty = lerp(r.y + (0.5 - riderSY) * H / cam.s, loop.ye - loop.R + 20, near);
   } else if (stF) { // a structure or set piece: from its top to the ground under it, around the rider and what is ahead
     const xa = gx - (portrait ? 160 : 320); const xb = gx + (portrait ? 620 : 1300); let top = r.y - 130; let bot = r.y + 50; big = true;
     for (let x = Math.max(xa, stF.x0); x <= Math.min(xb, stF.x1); x += 80) { const y = structTop(stF, x); if (y < top) top = y; const gy = w.ry(x) + 20; if (gy > bot) bot = gy; }
-    ts = Math.max(base * (portrait ? 0.6 : 0.5), Math.min(ts, H * 0.84 / (bot - top + 120)));
+    ts = Math.max(Math.min(ts, base * (portrait ? CAMZ.featP : CAMZ.feat)), Math.min(ts, H * 0.84 / (bot - top + 120))); if (ts < tsV - 1e-6) why = 'struct:' + stF.id; // [M2-D] a modest pull-back at most (was: down to 0.6 / 0.5 x base); the frame pans with the rider
     tx = gx + (0.5 - riderSX) * W / cam.s + clamp(r.vx * 0.2, 0, 400) * 0; ty = (top + bot) / 2 + 10;
   } else {
     const F = r.crashed ? null : camFeature(w, gx, v);
     if (F) { // a big air or launch: frame its whole flight, from the approach on
       big = true; const x0 = Math.min(gx, F.xl) - 200; const x1 = Math.max(gx + 300, F.xb + (portrait ? 200 : 420)); const y0 = Math.min(r.y, F.top) - 140; const y1 = Math.max(r.y, F.bot) + 110;
-      const fit = Math.min(portrait ? Infinity : W * 0.95 / (x1 - x0), H * 0.86 / (y1 - y0));
-      ts = Math.max(base * (F.deep ? 0.62 : portrait ? 0.62 : 0.52), Math.min(ts, fit)); // (round 23: the big jumps keep the rider at >= 60 % of its riding size: the view pans along the glide instead) // (round 20: the huge ramp's flight needs a deeper pull-back)
+      // [M2-D] what the flight needs, the same from the approach to the landing (was: everything from the rider on the
+      // approach to past the landing, which no flight ever fitted: every big air went to the limit 2.4 s ahead). Now:
+      // the landing in view CAMZ.land s before touchdown, see camFall. Flights under ~600 px of fall keep the view.
+      const fit = F.deep ? Math.min(portrait ? Infinity : W * 0.95 / (x1 - x0), H * 0.86 / (y1 - y0)) : camFall((F.bot - F.top) * 0.92); // (0.92: the registered frame is the fast rider's, with a full jump)
+      ts = Math.max(Math.min(ts, F.deep ? base * CAMZ.deep : zMin), Math.min(ts, fit)); if (ts < tsV - 1e-6) why = 'air:' + F.kind + ' L' + Math.round((F.xb - F.xl) / 200) * 200 + ' D' + Math.round((F.bot - F.top) / 100) * 100;
       ty = (y0 + y1) / 2;
     } else {
       const baseY = !r.crashed ? Math.min(r.y, groundHere) * 0.55 + groundHere * 0.45 : r.y;
@@ -4669,22 +4747,36 @@ function updateCamera(dt) {
   let pathEnd = null;
   if (r.att && !loop && !r.crashed && r.att.p.mode !== 'loop') { const p = r.att.p; const n = p.pts.length; const e = p.pts[n - 1]; const ex = e.x + p.ox; const vv = r.att.v || v;
     if (ex - r.x < vv * 1.2 && ex > r.x) { const th = p.ang[n - 1]; if (!r.lpe || r.lpe.p !== p || run.t - r.lpe.t > 0.1) r.lpe = { p, t: run.t, fl: camLanding(r, w, ex + 2, e.y - 1, vv * Math.cos(th), Math.max(0, vv * Math.sin(th)), p) }; const fl = r.lpe.fl; if (!fl.open) { pathEnd = { x: ex, y: e.y, ly: fl.y }; if (ex - r.x < vv * 0.7) { const tx3 = fl.x - (portrait ? 0.45 : 0.42) * W / cam.s; if (tx3 > tx) { tx = Math.min(tx3, gx + (0.5 - (portrait ? CAM.airMinP : CAM.airMin)) * W / cam.s); landPanX = true; cam.landPan = true; } } } } }
+  if (pathEnd && !loop) { const fitP = Math.max(zMin, camFall(pathEnd.ly - pathEnd.y + 40)); if (fitP < ts) { ts = fitP; why = 'pathEnd'; } } // [M2-D] a drop off a path's end: as far as its landing needs
   // within one feature the target only tightens (no zoom-in mid-flight as the frame's left edge moves on with the rider)
   const featObj = loop || stF || (big ? camFeature(w, gx, v) : null);
-  if (featObj && cam.featObj === featObj) ts = Math.min(ts, cam.featTs); cam.featObj = featObj; cam.featTs = ts;
+  if (featObj && cam.featObj === featObj) { if (cam.featTs < ts) { ts = cam.featTs; why = cam.featWhy || why; } } cam.featObj = featObj; cam.featTs = ts; cam.featWhy = why;
   // hold: no zoom-in until 0.8 s after a big feature, nor when the next one is under 4 s ahead
   if (big) cam.bigT = run ? run.t : 0; cam.big = big || ts === cam.s;
-  if (!big && ts > cam.s) { const now = run ? run.t : 0; const nxt = w.camF.find((q) => q.xl - v * CAM.appr > gx); const nst = w.structs.find((q) => q.x0 - v * 2 > gx); const ahead2 = Math.min(nxt ? nxt.xl - v * CAM.appr - gx : Infinity, nst ? nst.x0 - v * 2 - gx : Infinity); if (now - (cam.bigT || -9) < CAM.hold || ahead2 < v * CAM.gap) ts = cam.s; }
-  { const now2 = run ? run.t : 0; if (!r.grounded && !r.att && !r.crashed) cam.airT2 = now2; if (ts > cam.s && cam.ready && (cam.airT2 === now2 || now2 - (cam.airT2 || -9) < CAM.hold)) ts = cam.s; } // (round 20) never a zoom-in in the air or within 0.8 s of a landing, whichever feature frames it (a flight running into the next feature's tighter frame zoomed in mid-air)
+  // [M2-D] the way back in: not within CAM.hold s of a big feature; if the next big air's frame starts within CAMZ.gap2 s,
+  // only as far as that one will need (was: no zoom-in at all with any feature within 4 s; a zoom-in just before the
+  // next pull-back is the pumping to avoid, a feature that needs no pull-back holds nothing); a structure within CAMZ.gap s holds it
+  if (!big && ts > cam.s) { const now = run ? run.t : 0; const nxt = w.camF.find((q) => q.xl - v * camAppr(q) > gx); const nst = w.structs.find((q) => q.x0 - v * 2 > gx);
+    if (now - (cam.bigT || -9) < CAMZ.after) { ts = cam.s; why = 'hold:after'; } else if (nst && nst.x0 - v * 2 - gx < v * CAMZ.gap) { ts = cam.s; why = 'hold:struct'; }
+    else if (nxt && nxt.xl - v * camAppr(nxt) - gx < v * CAMZ.gap2) { const zn = nxt.deep ? base * CAMZ.deep : Math.max(zMin, camFall((nxt.bot - nxt.top) * 0.92)); if (zn < ts) { ts = Math.max(cam.s, zn); why = 'hold:next'; } } }
+  // [M2-D] in the air. In a big air's frame: no zoom-in in the air or within CAMZ.after s of its landing (round 20: a
+  // flight running into the next feature's tighter frame zoomed in mid-air). In any other flight the way back to the base
+  // zoom goes on, but only as far as this flight's own landing needs (camFall of its fall so far: an ordinary jump needs
+  // nothing). (was: no zoom-in in any air or within 0.8 s of any landing; a rider who hops every second or two never
+  // got the view back)
+  { const now2 = run ? run.t : 0; const inAir = !r.grounded && !r.att && !r.crashed; if (!inAir) cam.airD = 0; else if (r.lp) cam.airD = Math.max(cam.airD || 0, r.lp.y - r.y);
+    if (inAir && big) cam.airT2 = now2;
+    if (ts > cam.s && cam.ready && (cam.airT2 === now2 || now2 - (cam.airT2 || -9) < CAMZ.after)) { ts = cam.s; why = 'hold:air'; }
+    else if (inAir && ts > cam.s && cam.ready) { const cap = camFall(cam.airD || 0); if (cap < ts) { ts = Math.max(cam.s, cap); why = 'hold:air'; } } }
   if (!cam.ready) { cam.x = tx; cam.y = ty; cam.s = ts; cam.px = tx; cam.py = ty; cam.ps = ts; cam.sr = 0; cam.ready = true; return; }
   // the scale's rate: proportional to the remaining change, capped (out 10 %/s, in 6 %/s) and by the stopping distance,
   // eased (rate of change of the rate limited); a reversal within 2.5 s of the last one waits
   const err = Math.log(ts / cam.s); let want = clamp(err * 1.6, -CAM.out, CAM.in); const stop = Math.sqrt(2 * CAM.acc * Math.abs(err)); want = Math.sign(want) * Math.min(Math.abs(want), stop);
   const now = run ? run.t : 0; const dirW = want > 0.004 ? 1 : want < -0.004 ? -1 : 0;
   if (dirW && cam.dir && dirW !== cam.dir && now - (cam.flipT || -9) < CAM.flip) want = 0;
-  if (!big && !r.grounded && !r.att && !r.crashed) want = 0; // an ordinary jump: any zoom under way eases to a pause until the landing
-  cam.dbg = { ts, tx: Math.round(tx), ty: Math.round(ty), want: +want.toFixed(4), big, lpX: landPanX, att: r.att ? r.att.p.kind : '' }; // (round 20) for tests/camera.js failure dumps
-  cam.sr = (cam.sr || 0) + clamp(want - cam.sr, -CAM.acc * dt, CAM.acc * dt);
+  if (!big && !r.grounded && !r.att && !r.crashed) want = Math.max(0, want); // an ordinary jump never pulls back: a zoom-out under way eases to a pause until the landing ([M2-D] the way back in goes on)
+  cam.dbg = { ts, why: ts > cam.s * 1.002 && why.slice(0, 4) !== 'hold' ? 'back:' + why : why, tx: Math.round(tx), ty: Math.round(ty), want: +want.toFixed(4), big, lpX: landPanX, att: r.att ? r.att.p.kind : '' }; // (round 20) for tests/camera.js failure dumps
+  { const acc = !big && !r.grounded && !r.att && !r.crashed ? CAMZ.pause : CAM.acc; cam.sr = (cam.sr || 0) + clamp(want - cam.sr, -acc * dt, acc * dt); } // [M2-D] an ordinary jump stops a zoom under way faster (the zoom-in is quicker now: under 2 % of scale during the jump as before)
   const d = cam.sr > 0.004 ? 1 : cam.sr < -0.004 ? -1 : 0; if (d && d !== cam.dir) { if (cam.dir) cam.flipT = now; cam.dir = d; }
   cam.s *= Math.exp(cam.sr * dt);
   camFollow(r, w, dt, tx, gx, v, loop, pathEnd, portrait);
@@ -4732,12 +4824,13 @@ function camFollow(r, w, dt, tx, gx, v, loop, pathEnd, portrait) {
   // the reference's own velocity (the spring follows its motion and corrects towards it within the limits)
   if (!cam.wasGround && r.grounded && !r.att) cam.landT = run ? run.t : 0; cam.wasGround = r.grounded && !r.att; const refV0 = cam.refY != null && dt > 0 ? (ref - cam.refY) / dt : 0; cam.refY = ref;
   // the reference's velocity, smoothed and its change limited (the camera never copies a step in it)
-  const aRef = CAMY.a * sH; const refV = cam.refV == null ? refV0 : cam.refV + clamp((refV0 - cam.refV) * Math.min(1, dt * 10), -aRef * dt, aRef * dt); cam.refV = refV; cam.dbgF = { ref: Math.round(ref), mid: Math.round(mid), ant: Math.round(antS) };
+  const longAir = air && r.lp && ((cam.dbg && cam.dbg.big) || (cam.air0 && !cam.air0.fromGround) || r.airT + Math.max(0, r.lp.x - r.x) / Math.max(300, Math.abs(r.vx)) >= CAMZ.fallAir); // [M2-D] (verification) not in an ordinary jump off the snow: a hop down a 0.4-view-high drop (0.66-0.74 s in the air) made the camera travel 6 % of the view (Version 31: 4 %); a big air's frame, a flight off a path and any flight of CAMZ.fallAir s or more keep it
+  const aK = longAir && r.lp.y - r.y > 0.3 * sH ? Math.max(1, CAMZ.fall * G0 / (CAMY.a * sH)) : 1; /* [M2-D] in a tall fall (the landing over 30 % of the view height below the rider) the limit is at least CAMZ.fall x gravity: at the closer zoom a falling rider outran the camera (1.2 view heights/s2 is under gravity on screen from 0.63 x base on) */ const aRef = CAMY.a * sH * aK; const refV = cam.refV == null ? refV0 : cam.refV + clamp((refV0 - cam.refV) * Math.min(1, dt * 10), -aRef * dt, aRef * dt); cam.refV = refV; cam.dbgF = { ref: Math.round(ref), mid: Math.round(mid), ant: Math.round(antS) };
   const target = ref - (CAMY.ground - 0.5) * sH; // the camera centre that puts the rider's middle at CAMY.ground of the view
   if (cam.vy == null || !cam.ready2) { cam.y = target; cam.vy = refV; cam.vx = 0; cam.ready2 = true; }
   { // vertical: relative state e (camera minus target) and its rate; critically damped, limited in view heights
     const e = cam.y - target; const er = cam.erV != null ? cam.erV : cam.vy - refV; let acc = -CAMY.w * CAMY.w * e - 2 * CAMY.w * er; // (the camera's own motion relative to the reference, carried from step to step: its rate of change is the relative acceleration)
-    const aMax = CAMY.a * sH; acc = clamp(acc, -aMax, aMax); let er2 = er + acc * dt; const vMax = CAMY.v * sH; er2 = clamp(er2, -vMax, vMax); cam.erV = er2;
+    const aMax = CAMY.a * sH * aK; acc = clamp(acc, -aMax, aMax); let er2 = er + acc * dt; const vMax = CAMY.v * sH; er2 = clamp(er2, -vMax, vMax); cam.erV = er2;
     cam.vy = refV + er2; cam.y += cam.vy * dt;
   }
   { // horizontal: the camera's offset ahead of the rider follows the look-ahead offset through a critically damped spring
@@ -4746,7 +4839,7 @@ function camFollow(r, w, dt, tx, gx, v, loop, pathEnd, portrait) {
   if (!r.crashed) {
     const ry = (mid - cam.y) * cam.s + H / 2; const top = H * CAMY.lo; const bot = H * CAMY.hi;
     if (ry < top) cam.y = mid - (top - H / 2) / cam.s; else if (ry > bot) cam.y = mid - (bot - H / 2) / cam.s;
-    const lk = loop ? (cam.loopK || 0) : 0; const airNow = (!r.grounded && !r.att) || cam.landPan; const hlAir = Math.min(CAM.sxHard[0], (portrait ? CAM.airMinP : CAM.airMin) - 0.02); cam.hl0 = airNow ? hlAir : Math.min(CAM.sxHard[0], (cam.hl0 == null ? CAM.sxHard[0] : cam.hl0) + 0.25 * dt); /* after a landing pan the left limit eases back (0.25 widths/s): it stepped, and the rider jumped up to 8 % of the width in one frame */ const hl = lerp(lerp(cam.hl0, 0.36, cam.chaseK || 0), 0.08, lk); const hr = lerp(lerp(CAM.sxHard[1], 0.56, cam.chaseK || 0), 0.7, lk); const rx = (gx - cam.x) * cam.s + W / 2; if (rx < W * hl) cam.x = gx - (W * hl - W / 2) / cam.s; else if (rx > W * hr) cam.x = gx - (W * hr - W / 2) / cam.s; cam.ox = cam.x - gx; // (round 22) outside the loop: the rider between 20 % and 42 % of the width at the very most
+    const lk = loop ? (cam.loopK || 0) : 0; const airNow = (!r.grounded && !r.att) || cam.landPan; const hard0 = portrait ? Math.min(CAM.sxHard[0], (cam.sxP == null ? 0.25 : cam.sxP) - 0.02) : CAM.sxHard[0]; /* [M2-D] a phone's hard left limit follows its rider shift */ const hlAir = Math.min(hard0, (portrait ? CAM.airMinP : CAM.airMin) - 0.02); cam.hl0 = airNow ? hlAir : Math.min(hard0, (cam.hl0 == null ? hard0 : cam.hl0) + 0.25 * dt); /* after a landing pan the left limit eases back (0.25 widths/s): it stepped, and the rider jumped up to 8 % of the width in one frame */ const hl = lerp(lerp(cam.hl0, 0.36, cam.chaseK || 0), 0.08, lk); const hr = lerp(lerp(CAM.sxHard[1], 0.56, cam.chaseK || 0), 0.7, lk); const rx = (gx - cam.x) * cam.s + W / 2; if (rx < W * hl) cam.x = gx - (W * hl - W / 2) / cam.s; else if (rx > W * hr) cam.x = gx - (W * hr - W / 2) / cam.s; cam.ox = cam.x - gx; // (round 22) outside the loop: the rider between 20 % and 42 % of the width at the very most
   }
 }
 /* ---------------- particles / popups ---------------- */
@@ -4878,7 +4971,7 @@ function layerRanges(r, bl) {
   const B = Backdrop; const d = r.L.depth;
   // edge-to-edge strips have no silhouette of their own to end on, so they cross-fade like the far layers instead of
   // stopping at the biome boundary (a cut strip showed a vertical edge and uncovered the seams of the layers behind)
-  const edgeToEdge = !r.fg && r.L.src && r.L.mode !== 'once' && r.L.gap && r.L.gap[0] === 0 && r.L.gap[1] === 0 && !r.L.pair && !r.L.mirror;
+  const edgeToEdge = !r.fg && r.L.src && r.L.mode !== 'once' && r.L.gap && r.L.gap[0] === 0 && r.L.gap[1] === 0 && !r.L.pair && (!r.L.mirror || r.L.seamless); // [M2-H] seamless: a mirrored strip that still fills its slot edge to edge
   if (d < BD_SLIDE || edgeToEdge) {
     const a = r.b === bl.A ? (bl.A === bl.B ? 1 : 1 - bl.f) : r.b === bl.B ? bl.f : 0;
     return a > 0.01 ? [{ lo: -1e6, hi: 1e6, a }] : [];
@@ -5149,9 +5242,9 @@ function drawImageLayer(c, L, r) {
   }
   const tiles = (g) => {
   const g0 = L.gap[0] * s; const g1 = L.gap[1] * s; const unit = L.pair ? 2 : 1;
-  const slotU = Math.max(20, avgW * unit + (g0 + g1) / 2) / c.k; let N = Math.max(2, Math.round(BD_PERIOD / slotU)); if (set.length > 1 && N % 2) N++;
+  const slotU = Math.max(20, avgW * unit + (g0 + g1) / 2) / c.k; let N = Math.max(2, Math.round(BD_PERIOD / slotU)); if ((set.length > 1 || (L.mirror && L.seamless)) && N % 2) N++;
   const sp = BD_PERIOD / N; const jitter = (g1 - g0) / 2;
-  const seamless = L.gap[0] === 0 && L.gap[1] === 0 && !L.pair && !L.mirror;
+  const seamless = L.gap[0] === 0 && L.gap[1] === 0 && !L.pair && (!L.mirror || L.seamless); // [M2-H] L.seamless: every second strip mirrored, each still stretched to its slot (one delivered strip, no repeat inside a screen, no gaps)
   // butt strips against a hero landmark of the same depth (the bridge must land on a bank)
   let ex0 = Infinity; let ex1 = -Infinity; const butts = []; let qx0 = Infinity; let qx1 = -Infinity; let holes = null;
   if (L.butt) {
@@ -5188,8 +5281,9 @@ function drawImageLayer(c, L, r) {
     if (x < ex1 - 12 && x + iw > ex0 + 12) continue; // replaced by the butts next to the hero (a 12 px tolerance: a 1 px change in the hero's raster width must not flip a neighbour in and out)
     const y = c.base - im.ih - qh; qx0 = Math.min(qx0, x); qx1 = Math.max(qx1, x + iw); Stab.add(sp0, i, x, iw);
     if (seamless) { // edge-to-edge strips: fill the slot exactly, snapped to device pixels, 1 px overlap against hairlines
-      const m = g.getTransform(); const xd0 = Math.round(m.a * x + m.e); const xd1 = Math.round(m.a * (x + sp * c.k) + m.e) + 1;
-      drawStrip(c, L, im, (xd0 - m.e) / m.a, y, false, g, (xd1 - xd0) / m.a); continue;
+      const m = g.getTransform(); const lap = L.mirror ? 2 : 0; // [M2-H] mirrored neighbours meet with the same (soft) edge column of the picture on both sides: 2 px more overlap each way, so a solid column always covers the other strip's edge
+      const xd0 = Math.round(m.a * x + m.e) - lap; const xd1 = Math.round(m.a * (x + sp * c.k) + m.e) + 1 + lap;
+      drawStrip(c, L, im, (xd0 - m.e) / m.a, y, !!L.mirror && (j & 1) === 1, g, (xd1 - xd0) / m.a); continue;
     }
     if (L.pair) { drawStrip(c, L, im, x, y, true, g); drawStrip(c, L, im, x + im.iw - 4, y, false, g); }
     else drawStrip(c, L, im, x, y, L.mirror && (j & 1) === 1, g);
@@ -6374,6 +6468,7 @@ function drawPath(p, P, t) {
   else if (p.kind === 'aurora') { ctx.save(); ctx.globalAlpha = 0.8; if (!wlDraw(p.wlR || (p.wlR = {}), 0, P, () => rideStrip(p))) rideStrip(p); ctx.restore(); }
 }
 function drawPathShape(p, P, t) {
+  if (p.hz2) return; // [M2-A] a grind hazard draws itself (57-hazards.js); its path only brings the orange ride strip along the top
   const w = world; const a = p.pts[0]; const b = p.pts[p.pts.length - 1];
   switch (p.kind) {
     case 'slopeRail': { // a long low rail on two legs following the gradient, snow on top (palette-coloured per biome)
@@ -6901,6 +6996,44 @@ function drawRider(r, alpha, t) {
 /* ---------------- the world pass ---------------- */
 // a world x for text of world width w centred there, moved so the whole text stays on screen
 function inView(x, w, cx, s) { const lo = cx - W / 2 / s + w / 2 + 8 / s; const hi = cx + W / 2 / s - w / 2 - 8 / s; return lo > hi ? cx : clamp(x, lo, hi); }
+/* [M2-O] (round 26) the warning sign: a small red triangle with a snow-white "!" and a thin ink edge floats just over
+ * every piece that ends the run (over an overhead piece: at its underside's level, at the end the rider comes to; on a
+ * grind piece: at its front face), the same in all ten scenes, in addition to the piece's red rim. From the moment the
+ * piece is in view until the rider is past it; a rolling piece carries it along. It pulses (scale 1 -> 1.15 and a soft
+ * halo, twice a second, all signs in phase); a timed piece at rest (riding over it is safe then) shows it still and dimmed.
+ * Never on anything harmless. It is drawn before the hearts and moved up where it would sit on one. Two pre-made sprites
+ * (the sign, the halo) scaled by drawImage: no path, no filter, no shadow per frame. Its size on screen follows the
+ * rider's head (WARN.head world px at the view's zoom, the pulse included), never under WARN.min px (readable on a phone;
+ * only when the view is pulled far back is that more than the head) and never over WARN.max px. config obstacleWarning:
+ * false switches it off.
+ * WARN.list: what the last frame showed (the tests: __mmgDebug.warns()). */
+const WARN = { on: CFG.obstacleWarning !== false && DBG.obstacleWarning !== false, head: 22, min: 10, max: 16, pulse: 0.15, hz: 2, c: null, halo: null, list: [], T: { x: 0, y: 0 } };
+function warnSprites() {
+  if (WARN.c) return;
+  const css = (name, fb) => { try { const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return v || fb; } catch (e) { return fb; } };
+  const mk = (paint) => { const c = document.createElement('canvas'); c.width = 96; c.height = 96; paint(c.getContext('2d')); return c; };
+  WARN.c = mk((g) => { g.lineJoin = 'round'; g.beginPath(); g.moveTo(48, 12); g.lineTo(86, 82); g.lineTo(10, 82); g.closePath();
+    g.lineWidth = 14; g.strokeStyle = css('--ink', '#1b1b2f'); g.stroke(); g.lineWidth = 7; g.strokeStyle = DZ.warnA; g.stroke(); g.fillStyle = DZ.warnA; g.fill();
+    g.fillStyle = css('--snow', '#ffffff'); g.fillRect(43, 32, 10, 27); g.beginPath(); g.arc(48, 70, 6, 0, TAU); g.fill(); });
+  WARN.halo = mk((g) => { const gr = g.createRadialGradient(48, 48, 8, 48, 48, 48); gr.addColorStop(0, 'rgba(232,69,44,0.6)'); gr.addColorStop(1, 'rgba(232,69,44,0)'); g.fillStyle = gr; g.fillRect(0, 0, 96, 96); });
+}
+function drawWarnings(t, x0, x1, s, yTop) {
+  WARN.list.length = 0; if (!WARN.on || WARN.off || SKIP.has('warn') || HIDE.kind) return; /* (WARN.off, HIDE.kind: the contrast checks' renders without them) */ const w = world; const r = R; if (!w || !r) return; warnSprites();
+  const size = clamp(WARN.head * s, WARN.min, WARN.max) / (1 + WARN.pulse) / s; /* (at the pulse's peak: the rider's head, never under WARN.min nor over WARN.max px on screen; between beats 1 / 1.15 of that) */ const beat = reduceMotion.matches ? 0.5 : 0.5 + 0.5 * Math.sin(t * TAU * WARN.hz); /* (reduced motion: shown, not pulsing) */ const rx = r.x; const T = WARN.T;
+  const put = (kind, ax, ay, rest) => { // (ax, ay): where the sign's foot points; moved up while a heart is in its place
+    if (ax < x0 + 40 - size || ax > x1 - 40 + size) return; // (x0, x1: the view and 40 px each side)
+    for (let n = 0; n < 4; n++) { let onHeart = false; for (let i = 0; i < w.hearts.length; i++) { const h = w.hearts[i]; if (h.taken || (h.x != null && Math.abs(h.x - ax) > 400)) continue; w.heartPos(h, T); if (Math.abs(T.x - ax) < size * 0.5 + 16 && T.y > ay - size - 16 && T.y < ay + 16) { onHeart = true; break; } } if (!onHeart) break; ay -= size + 18; }
+    const k = rest ? 1 : 1 + WARN.pulse * beat; const sz = size * k; WARN.list.push({ kind, x: ax, y: ay, size: sz * s, rest: !!rest });
+    if (!rest && !HIDE.noGlow) { ctx.globalAlpha = 0.25 + 0.4 * beat; const hs = size * 2.1; ctx.drawImage(WARN.halo, ax - hs / 2, ay - size * 0.5 - hs / 2, hs, hs); }
+    ctx.globalAlpha = rest ? 0.45 : 1; ctx.drawImage(WARN.c, ax - sz / 2, ay - sz, sz, sz); ctx.globalAlpha = 1; };
+  for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (k.smashed || rx > k.x + k.w * 0.5 || k.x < x0 - 60 || k.x > x1 + 60) continue; put(k.kind, k.x, w.ry(k.x) - k.h - 8); }
+  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; if (o.smashed || o.gone) continue;
+    if (o.giant) { if (o.st === 'wait' || (o.fam === 'cross' && rx > o.x + o.r)) continue; put(o.kind, o.x, Math.max(w.ry(o.x) - 2 * o.r - 10, yTop + 130 / s + size)); continue; } // a giant: over the ball (a crossing one: over where it crosses, from its tell on), kept under the score line when the ball's top is out of view
+    if (o.fam === 'over') { if (rx > o.x1) continue; put(o.kind, o.x0 + 14, o.under(o.x0 + 14) + size + 6); } // hanging just under the underside's uphill end: where a head would hit
+    else if (o.fam === 'grind') { if (rx > o.x0 + 20) continue; put(o.kind, o.x0 - size * 0.5 - 6, (o.line(o.x0) + w.ry(o.x0)) / 2 + size * 0.5); } // beside its front face
+    else if (o.fam === 'roll') { if (!o.rel || o.passed) continue; put(o.kind, o.x, w.ry(o.x) - 2 * o.r - 10); }
+    else { if (rx > o.x + o.ww) continue; const ph = hz2Phase(o); put(o.kind, o.x, w.ry(o.x) - o.hh - 10, !(ph.on || ph.tell)); } }
+}
 function drawWorld(P, alpha, t) {
   const w = world; const r = R;
   const cx = lerp(cam.px, cam.x, alpha); const cy = lerp(cam.py, cam.y, alpha); const s = lerp(cam.ps, cam.s, alpha);
@@ -6919,6 +7052,8 @@ function drawWorld(P, alpha, t) {
   for (const q of w.gates) { if (q.x < x0 - 120 || q.x > x1 + 120) continue; drawGatePost(q, P, t); } // (round 26) and a speed gate's post
   for (let i = 0; i < w.paths.length; i++) { const p = w.paths[i]; if (p.bx1 + p.ox < x0 - 60 || p.bx0 + p.ox > x1 + 60) continue; if (preTerrain(p)) drawPath(p, P, t); }
   for (let i = 0; i < w.gaps.length; i++) { const g = w.gaps[i]; if (g.x1 < x0 || g.x0 > x1) continue; drawGapFill(g, P, yBot, t); } // (round 17) nothing else is drawn in a hole: the stream stones and the drifting floe are gone
+  // [M2-A] a grind piece (low girder, lift rope, mooring line, balcony) stands behind the snow edge: its posts and columns go down into the snow
+  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; if (o.fam !== 'grind' || o.x1 + 260 < x0 || o.x0 - 260 > x1) continue; drawHz2(o, P, t); }
   // natural hazards go behind the snow edge: drawn before the terrain so the snow lip covers their base
   for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (!NATURAL.has(k.kind) || k.x < x0 - 60 || k.x > x1 + 60) continue; drawObstacle(k, w.ry(k.x), P, t); }
   // terrain, split by the holes: cached tiles on a GPU canvas, plain fills in software (round 25, see GPU)
@@ -6939,10 +7074,11 @@ function drawWorld(P, alpha, t) {
   for (const q of w.gates) { if (q.x < x0 - 120 || q.x > x1 + 120) continue; drawGate(q, P, t); }
   for (let i = 0; i < w.paths.length; i++) { const p = w.paths[i]; if (p.bx1 < x0 - 60 || p.bx0 > x1 + 60) continue; if (!preTerrain(p)) drawPath(p, P, t); }
   for (let i = 0; i < w.vents.length; i++) { const v = w.vents[i]; if (v.x > x0 - 60 && v.x < x1 + 60) drawVent(v, P, t); }
-  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; const a = o.fam === 'roll' ? o.x - 560 : o.fam === 'cross' ? o.x0 - 460 : (o.x0 != null ? o.x0 : o.x) - 260; const b = o.fam === 'roll' ? o.x + 80 : (o.x1 != null ? o.x1 : o.x) + 260; /* (round 21: the surroundings reach out) */ if (b < x0 || a > x1) continue; drawHz2(o, P, t); } // (round 19) the new hazard families
+  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; if (o.fam === 'grind') continue; /* [M2-A] drawn before the terrain */ const a = o.fam === 'roll' ? o.x - 560 : o.fam === 'cross' ? o.x0 - 460 : (o.x0 != null ? o.x0 : o.x) - 260; const b = o.fam === 'roll' ? o.x + 80 : (o.x1 != null ? o.x1 : o.x) + 260; /* (round 21: the surroundings reach out) */ if (b < x0 || a > x1) continue; drawHz2(o, P, t); } // (round 19) the new hazard families
   for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (NATURAL.has(k.kind) || k.x < x0 - 60 || k.x > x1 + 60) continue; drawObstacle(k, w.ry(k.x), P, t); }
   for (let i = 0; i < w.items.length; i++) { const it = w.items[i]; if (it.taken || it.x < x0 - 60 || it.x > x1 + 60) continue; drawItem(it, t); }
   drawFlags(x0, x1, t);
+  drawWarnings(t, x0, x1, s, top + 60); // [M2-O] before the hearts: a heart is never covered
   if (!SKIP.has('hearts')) drawHearts(t, x0, x1, s);
   drawRider(r, alpha, t);
   { // the action the foreground must not cover (screen boxes, CSS px): the rider, and the next hazard or hole within ~1.4 s
@@ -7553,6 +7689,8 @@ function frame() {
   clock += dt;
   const frozen = Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt); // test-only: stop the simulation for matched screenshots
   const running = !frozen && !still && App.screen !== 'pause' && !(App.screen === 'ride' && App.paused);
+  const lock = Number(DBG.lockstep) > 0 && run && !demo ? Math.min(16, Math.round(Number(DBG.lockstep))) : 0; // [M2-D] test-only: exactly this many fixed steps per drawn frame (game time between two frames fixed, whatever the machine's frame rate; tests/camera.js reads the camera once a frame)
+  if (running && lock) { for (let i = 0; i < lock; i++) { if (Number(DBG.freezeAt) > 0 && run.t >= Number(DBG.freezeAt)) break; step(STEP); } acc = 0; } else
   if (running) { acc += dt * (Number(DBG.timeScale) > 0 ? clamp(Number(DBG.timeScale), 0.25, 8) : 1); let n = 0; while (acc >= STEP && n < 200) { if (Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt)) { acc = 0; break; } step(STEP); acc -= STEP; n++; } if (n >= 200) acc = 0; }
   shake = Math.max(0, shake - dt * 30);
   // (round 25) behind the snow sheet (roster, charity, leaderboard: 97 % opaque) the demo is drawn 10 times a second
@@ -7633,7 +7771,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
     return { v0: Math.round(v0), vRel: Math.round(vRel), held: T, tuck, groundedAtRelease: ground, air: +(run.t - ta + 2 / 120).toFixed(3), clr: Math.round(R.clr || 0), crashed: R.crashed, onSlope: shape(vRel), cap: Math.round(softCapAt(R.x)) }; },
   giants: () => (world ? world.haz2.filter((o) => o.giant).map((o) => ({ kind: o.kind, fam: o.fam, st: o.st, x: Math.round(o.x), xs: o.xs, xe: o.xe && Math.round(o.xe), trigX: o.trigX && Math.round(o.trigX), t: +(o.t || 0).toFixed(3), z: o.z, gone: !!o.gone, smashed: !!o.smashed, easy: o.easy, vb: o.vb && Math.round(o.vb), dx: R ? Math.round(o.x - R.x) : null })) : []), // (round 22)
   stepSync: (n, fn) => { const out = []; for (let i = 0; i < n; i++) { step(STEP); if (fn) { const q = (0, eval)('(' + fn + ')')(R, world, { Pilot, run, cam }); if (q) out.push(q); } if (R.crashed) break; } return { t: run.t, crashed: R.crashed, kind: R.crashKind, x: R.x, s: R.s, out }; }, // (round 22, tests) step the simulation synchronously // (round 22, tests) scripted brake-then-jump trials against the first rolling hazard
-  hz2Info: () => (world ? world.haz2.filter((o) => (o.x1 || o.x) > R.x - 200).slice(0, 4).map((o) => ({ kind: o.kind, art: !!o.art, span: o.x1 != null ? Math.round(o.x1 - o.x0) : null, r: o.r || null, hh: o.hh || null, ww: o.ww || null, under: o.under ? Math.round(world.ry(o.level ? o.x0 : o.x) - o.under(o.level ? o.x0 : o.x)) : null })) : []), obstArtDrawn: () => Art.stats.obstArt || 0, // (round 21)
+  hz2Info: () => (world ? world.haz2.filter((o) => (o.x1 || o.x) > R.x - 200).slice(0, 4).map((o) => ({ kind: o.kind, art: !!o.art, span: o.x1 != null ? Math.round(o.x1 - o.x0) : null, sec: o.n ? Math.round((o.x1 - o.x0) / o.n) : null, n: o.n || null, r: o.r || null, hh: o.hh || null, ww: o.ww || null, under: o.under ? Math.round(world.ry(o.level ? o.x0 : o.x) - o.under(o.level ? o.x0 : o.x)) : null })) : []), obstArtDrawn: () => Art.stats.obstArt || 0, // (round 21)
   setBrake: (on) => { Pilot.brake = !!on; }, // (round 21, tests) the autopilot brakes while set
   patX: () => (world ? world.patX.slice() : []),
   // (round 26) every post of the big jumps (banner gates, poles, masts, flags, boards) and of the speed gates: where its foot
@@ -7655,6 +7793,34 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
       paths: w.paths.filter((p) => In(p.bx0 + p.ox, p.bx1 + p.ox)).map((p) => ({ k: p.kind, x0: Math.round(p.bx0 + p.ox), x1: Math.round(p.bx1 + p.ox) })),
       cons: w.cons.filter((q) => In(q.x0, q.x1)).map((q) => ({ x: Math.round(q.x), type: q.type, from: q.from, to: q.to })),
       boosts: w.boosts.filter((q) => In(q.x0, q.x1)).map((q) => ({ x0: Math.round(q.x0), x1: Math.round(q.x1) })) }; },
+  // [M2-O] the warning signs the last frame drew (world x, y of the foot, size in screen px, at rest or pulsing), and the
+  // check against the hazard records the bots and the fairness monitor steer by (world.hz): every run-ending piece whose
+  // marked spot is in view has a sign, no sign belongs to anything else, none sits on a heart, none is larger than allowed
+  warns: () => WARN.list.map((q) => Object.assign({}, q)),
+  warnCheck: () => { if (!world || !R || !cam) return null; const w = world; const s = cam.s; const vx0 = cam.x - W / 2 / s + 30; const vx1 = cam.x + W / 2 / s - 30; const L = WARN.list; const used = new Set(); const T = { x: 0, y: 0 };
+    const out = { on: WARN.on, n: L.length, want: 0, rest: L.filter((g) => g.rest).length, zoom: s / baseScale(), missing: [], extra: [], onHeart: [], big: [], kinds: {} };
+    const take = (o, ax, must) => { const i = L.findIndex((g, j) => !used.has(j) && g.kind === o.kind && Math.abs(g.x - ax) < 40); if (i >= 0) { used.add(i); out.kinds[o.kind] = (out.kinds[o.kind] || 0) + 1; } if (must) { out.want++; if (i < 0) out.missing.push({ kind: o.kind, x: Math.round(ax), dx: Math.round(ax - R.x) }); } };
+    const seen = new Set();
+    for (const q of w.hz) { if (q.type !== 'obs' && q.type !== 'over') continue; const o = q.ref; if (!o || seen.has(o) || o.smashed || o.gone) continue; seen.add(o); let ax;
+      if (o.giant) { if (o.st === 'wait' || R.x > o.x + o.r) continue; ax = o.x; } else if (o.fam === 'over') { if (R.x > o.x1) continue; ax = o.x0 + 14; } else if (o.fam === 'grind') { if (R.x > o.x0 + 20) continue; ax = o.x0 - 14; }
+      else if (o.fam === 'roll') { if (!o.rel || o.passed) continue; ax = o.x; } else if (o.fam === 'timed') { if (R.x > o.x + o.ww) continue; ax = o.x; } else { if (R.x > o.x + o.w * 0.5) continue; ax = o.x; }
+      take(o, ax, ax > vx0 && ax < vx1); }
+    for (const o of w.haz2) if (o.giant && o.fam === 'chase' && o.st === 'roll' && !o.smashed) take(o, o.x, false); // (a chasing giant has no hazard record: its sign is allowed, not demanded)
+    L.forEach((g, j) => { if (!used.has(j)) out.extra.push({ kind: g.kind, x: Math.round(g.x) }); const ws = g.size / s; if (g.size > Math.max(WARN.min, Math.min(WARN.max, WARN.head * s)) * 1.02 + 0.5) out.big.push({ kind: g.kind, size: +g.size.toFixed(1) });
+      for (const h of w.hearts) { if (h.taken) continue; w.heartPos(h, T); if (Math.abs(T.x - g.x) < ws / 2 + 8 && T.y > g.y - ws - 8 && T.y < g.y + 8) { out.onHeart.push({ kind: g.kind, x: Math.round(g.x) }); break; } } });
+    return out; },
+  // [M2-O] the contrast of the warning signs in this frame: rendered with and without them (no halo); over the sign's red body
+  // (the pixels that changed and are red), the colour difference (CIE76 delta E) to what is behind it at the same pixel; and
+  // the sign's red against the scene's snow colours
+  warnContrast: () => { const cw = canvas.width; const ch = canvas.height; const g = canvas.getContext('2d'); const t = run ? run.t : 0;
+    HIDE.noGlow = true; render(1, 0, t); const A = g.getImageData(0, 0, cw, ch).data.slice(); const signs = WARN.list.length; const rest = WARN.list.filter((q) => q.rest).length; WARN.off = true; render(1, 0, t); const B = g.getImageData(0, 0, cw, ch).data; WARN.off = false; HIDE.noGlow = false; render(1, 0, t);
+    const lab = (r0, g0, b0) => { const f = (c) => { c /= 255; return c > 0.04045 ? Math.pow((c + 0.055) / 1.055, 2.4) : c / 12.92; }; const r = f(r0); const gg = f(g0); const b = f(b0);
+      let X = (r * 0.4124 + gg * 0.3576 + b * 0.1805) / 0.95047; let Y = r * 0.2126 + gg * 0.7152 + b * 0.0722; let Z = (r * 0.0193 + gg * 0.1192 + b * 0.9505) / 1.08883; const q = (v) => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116); X = q(X); Y = q(Y); Z = q(Z); return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)]; };
+    const dE = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); const d = []; let px = 0; let white = 0; const n = cw * ch;
+    for (let i = 0; i < n; i++) { const o = i * 4; if (Math.abs(A[o] - B[o]) + Math.abs(A[o + 1] - B[o + 1]) + Math.abs(A[o + 2] - B[o + 2]) <= 60) continue; px++;
+      if (A[o] > 200 && A[o + 1] > 200 && A[o + 2] > 200) white++; if (A[o] > 170 && A[o + 1] < 120 && A[o + 2] < 100) d.push(dE(lab(A[o], A[o + 1], A[o + 2]), lab(B[o], B[o + 1], B[o + 2]))); }
+    d.sort((p, q) => p - q); const at = (f) => (d.length ? +d[Math.min(d.length - 1, Math.floor(d.length * f))].toFixed(1) : 0); const P = Backdrop.P; const red = lab(232, 69, 44);
+    return { signs, rest, px, red: d.length, white, med: at(0.5), p20: at(0.2), min: at(0), snowTop: P && P.snowTop ? +dE(red, lab(P.snowTop[0], P.snowTop[1], P.snowTop[2])).toFixed(1) : null, snowHi: P && P.snowHi ? +dE(red, lab(P.snowHi[0], P.snowHi[1], P.snowHi[2])).toFixed(1) : null }; },
   // (round 19) the camera and the rider this frame, for tests/camera.js
   cam: () => (R && cam && run ? { dbgF: cam.dbgF, vy: cam.vy, refV: cam.refV, gy: world ? world.ground(R.x) : null, lpx: R.lp ? R.lp.x : null, lpy: R.lp ? R.lp.y : null, dbg: cam.dbg, sr: cam.sr, dir: cam.dir, t: run.t, s: cam.s, x: cam.x, y: cam.y, W, H, rx: R.x, ry: R.y, g: R.grounded, att: !!R.att, st: !!(R.att && R.att.p.st) || !!(world && world.structs.some((q) => R.x > q.x0 && R.x < q.xEnd + 60)), loop: !!(R.att && R.att.p.mode === 'loop'), loopNear: !!cam.loopNear, chase: (cam.chaseK || 0) > 0.01, lp: !!cam.landPan, big: !!cam.big, air: R.airT, cr: R.crashed, scr: run && App.screen === 'ride' } : null),
   profile: (x0, x1, step) => { const out = []; for (let x = x0; x <= x1; x += step || 20) out.push([Math.round(x), +world.ry(x).toFixed(1), +world.slope(x).toFixed(3), world.gapAt(x) ? world.gapAt(x).kind : '']); return { out, pts: world.pts.filter((p) => p.x >= x0 - 400 && p.x <= x1 + 200).map((p) => [Math.round(p.x), Math.round(p.y), p.m == null ? null : +p.m.toFixed(3), p.fixed]) }; },
@@ -7871,6 +8037,10 @@ function jumpTable(o) {
     rows.push(...giantRows()); // (round 22) the giant rollers
     for (const kind in HZ2) {
       const d = HZ2[kind]; if (d.giant) continue; if (d.fam === 'over') { for (const m of [0, 0.22]) { const head = 58 / Math.sqrt(1 + m * m); const margin = OVER_H - head; const apex = PHYS.jumpV * PHYS.jumpV / (2 * G0) + head; rows.push({ biome: '*', kind, type: 'over', slope: m, headroom: Math.round(margin), jumpHead: Math.round(apex), ok: margin >= 30 && apex > OVER_H + 20 }); } continue; }
+      // [M2-A] a grind piece: its front face is jumped like an obstacle (the rows below, type 'grind': a rect of the face's height and
+      // width); here the top itself: no higher than the face the bots and the monitor work with, no higher than a bench (66 px), and
+      // under the apex of a plain jump at the slowest speed a rider can have (the brake floor) with 0.4 rider heights to spare
+      if (d.fam === 'grind') { const G = GRIND[kind]; const vs = Math.min(...speeds.map((q) => q[1])); const apex = Math.pow(jv * jumpScale(vs), 2) / (2 * G0); rows.push({ biome: '*', kind, type: 'grindTop', top: G.top, face: d.hh, v: Math.round(vs), apex: Math.round(apex), ok: G.top <= d.hh && d.hh <= 66 && apex >= G.top + 0.4 * RH }); }
       const h = d.fam === 'roll' ? d.r * 2 : d.hh; const wv = d.fam === 'roll' ? d.r * 2 : d.ww; const fake = { kind: 'k', x: 0, h, w: wv, shape: d.fam === 'roll' ? 'ellipse' : 'rect', hitW: 0.95 };
       for (const [sn, v0] of speeds) for (const m of [0.13, 0.22]) {
         const v = d.fam === 'roll' ? v0 * (1 - ROLL.k) : v0; let first = null; let lastOk = null; const res = [];
@@ -7940,6 +8110,7 @@ function refObj(type, key) { const w = world; if (type === 'haz2') return w.haz2
 function refBox(type, o) { const w = world;
   if (type === 'haz2') { // (round 21) the hazard with its surroundings (they reach out ~220 px)
     if (o.fam === 'over') { const gy = Math.min(w.ry(o.x0 - 150), w.ry(o.x1 + 150), w.ry(o.x)); const gb = Math.max(w.ry(o.x0 - 150), w.ry(o.x1 + 230)); const top = o.look === 'stalactite' ? gy - 620 : o.look === 'branch' ? gy - 520 : o.look === 'balcony' ? gy - OVER_H - 360 : o.look === 'overhang' ? gy - OVER_H - 300 : o.rope ? gy - 320 : gy - OVER_H - (o.th || 30) - 60; return [o.x0 - (o.look === 'pergola' ? 170 : 110), top, o.x1 + (o.look === 'balcony' || o.look === 'overhang' ? 240 : o.look === 'pergola' || o.rope ? 180 : 110), gb + 16]; }
+    if (o.fam === 'grind') { const gy = Math.min(w.ry(o.x0 - 200), w.ry(o.x)); return [o.x0 - 200, gy - 260, o.x1 + 200, w.ry(o.x1 + 200) + 18]; } // [M2-A] the whole piece: front face, top, far end
     if (o.fam === 'roll') { const gy = w.ry(o.x); return [o.x - 200, gy - 180, o.x + o.r + 80, w.ry(o.x + o.r + 80) + 22]; } // (round 26: round the thing itself; it has no heap)
     const gy = w.ry(o.x); return [o.x - 180, gy - (o.look === 'jet' ? 200 : o.hh + 60), o.x + 180, w.ry(o.x + 180) + 16]; }
   if (type === 'ramp') { const x1 = o.lipX + 700; return [o.top.x - 160, Math.min(o.top.y, o.lipY) - 230, x1, w.ry(x1) + 20]; }
@@ -8029,11 +8200,11 @@ function layoutAudit(seed, toX, biome) {
   // (round 19) the new hazard kinds: attached by construction (posts, trunks, the cave roof, piles, basins, cracks); never in
   // or over a hole or on a lip, nothing else inside their span, a rolling one's whole run clear (no hole, hazard, rideable)
   for (const o of w.haz2) {
-    const a = o.fam === 'roll' ? o.x0 - 100 : o.fam === 'over' ? o.x0 : o.giant ? o.x0 - (o.fam === 'cross' ? 60 : 0) : o.x - o.ww; const b = o.fam === 'roll' ? o.meet + 300 : o.fam === 'over' ? o.x1 : o.giant ? o.x1 + 60 : o.x + o.ww;
+    const a = o.fam === 'roll' ? o.x0 - 100 : o.fam === 'over' || o.fam === 'grind' ? o.x0 : o.giant ? o.x0 - (o.fam === 'cross' ? 60 : 0) : o.x - o.ww; const b = o.fam === 'roll' ? o.meet + 300 : o.fam === 'over' || o.fam === 'grind' ? o.x1 : o.giant ? o.x1 + 60 : o.x + o.ww; // ([M2-A] a grind piece: its span)
     if (w.gaps.some((g) => g.x1 > a - 40 && g.x0 < b + 40)) add('new hazard at a hole or lip', a, o.kind);
     if (w.obs.some((q) => q.x + q.w / 2 > a - 30 && q.x - q.w / 2 < b + 30)) add('new hazard with another inside it', a, o.kind);
     const at = (q) => (q.fam === 'roll' ? q.meet : q.fam === 'chase' ? q.xs : q.x); if (w.haz2.some((q) => q !== o && at(q) > a - 30 && at(q) < b + 30)) add('new hazards overlapping', a, o.kind);
-    if (w.paths.some((p) => p.mode !== 'loop' && p.bx1 > a && p.bx0 < b)) add('new hazard under or on a rideable', a, o.kind);
+    if (w.paths.some((p) => p !== o.path /* [M2-A] a grind piece's own top */ && p.mode !== 'loop' && p.bx1 > a && p.bx0 < b)) add('new hazard under or on a rideable', a, o.kind);
     if (w.structs.some((st) => st.x1 > a && st.x0 < b)) add('new hazard inside a structure', a, o.kind);
     if (o.fam === 'over' && w.hearts.some((h) => { w.heartPos(h, T); return T.x > o.x0 - 20 && T.x < o.x1 + 20 && T.y < o.under(T.x) + 30; })) add('heart up under an overhead hazard', o.x, o.kind);
   }

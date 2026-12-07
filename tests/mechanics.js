@@ -131,7 +131,8 @@ sc('alps: huge ramp rolled off without a jump lands safely', { autopilot: false,
 });
 // ---- round 19: the new hazard kinds. Handled right (the safe bot: stays down under overhead ones, jumps rolling and timed
 // ones) they are survived and their hint shows once; handled wrong (debug.wrongHaz: a jump under an overhead one, no jump
-// over a rolling or an (always active) timed one) they end the run with their own kind ----
+// over a rolling or an (always active) timed one) they end the run with their own kind. (Round 26, M2-A: girder, liftrope,
+// mooringline and balcony are grind pieces now: right = jumped onto, wrong = ridden into without a jump) ----
 for (const [biome, kind] of [['zurich', 'girder'], ['zurich', 'snowball'], ['alps', 'liftrope'], ['caverns', 'stalactite'], ['caverns', 'iceball'], ['oslo', 'mooringline'], ['oslo', 'barrel'], ['tundra', 'icelintel'], ['birch', 'lowbranch'], ['birch', 'rollinglog'], ['vienna', 'pergola'], ['vienna', 'jet'], ['gorge', 'overhang'], ['gorge', 'boulderRoll'], ['barcelona', 'balcony'], ['volcanic', 'lavaspurt'], ['volcanic', 'lavabomb']]) {
   sc(`${biome}: ${kind} handled right is survived, its hint once`, { autopilot: 'safe', startBiome: biome, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
     await startRide(p); const s = await until(p, (q) => q.stats.hazardsPassed >= 3, { label: kind, ms: 60000 });
@@ -142,6 +143,58 @@ for (const [biome, kind] of [['zurich', 'girder'], ['zurich', 'snowball'], ['alp
     await startRide(p); const s = await until(p, (q) => q.crashed, { label: kind + ' wrong', allowCrash: true, ms: 60000 }); assert.strictEqual(s.kind, kind);
   });
 }
+// ---- round 26, M2 part A: the grind family (low girder, lift rope, mooring line, balcony): no way under, riding into it
+// ends the run, a jump that comes down on its top is a grind along it. (Their reach, the top against a plain jump at the
+// slowest speed, is in the 'plain jump' table below: rows of type grindTop and grind.) ----
+const GRIND_SC = [['zurich', 'girder', 'grGirder'], ['alps', 'liftrope', 'grRope'], ['oslo', 'mooringline', 'grRope'], ['barcelona', 'balcony', 'grBalcony']];
+for (const [biome, kind, pathKind] of GRIND_SC) {
+  sc(`${biome}: ${kind} (grind piece): the safe bot jumps onto it and grinds along its top, nothing unfair`, { autopilot: 'safe', startBiome: biome, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
+    await startRide(p); const s = await until(p, (q) => q.stats.hazardsPassed >= 4, { label: kind + ' grind', ms: 60000 });
+    const n = (s.stats.grindKinds || {})[pathKind] || 0; console.log(`  ${kind}: ${s.stats.hazardsPassed} passed, ${n} ground along the top (${pathKind})`);
+    assert.ok(!s.crashed); assert.deepStrictEqual(s.stats.unfair, []); assert.ok(n >= 1, 'at least one of them ground along its top: ' + JSON.stringify(s.stats.grindKinds));
+  });
+  sc(`${biome}: ${kind} (grind piece): riding into it without a jump ends the run; its top is at most 60 px over the snow`, { autopilot: false, startBiome: biome, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
+    await startRide(p); const { info } = await frozenInfo(p, kind, 900); assert.ok(info && info.hh > 0 && info.hh <= 60, 'top height: ' + JSON.stringify(info)); await p.evaluate(() => { window.GAME_CONFIG.debug.freezeAt = 0; });
+    const s = await until(p, (q) => q.crashed, { label: kind + ' no jump', allowCrash: true, ms: 40000 }); assert.strictEqual(s.kind, kind);
+  });
+  sc(`${biome}: ${kind} (grind piece): the slowest rider (always braking, tap jumps) gets onto it, no crash`, { autopilot: 'crawler', startBiome: biome, hz2All: true, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
+    await startRide(p); const s = await until(p, (q) => q.stats.hazardsPassed >= 3, { label: kind + ' crawler', ms: 90000 }); const n = (s.stats.grindKinds || {})[pathKind] || 0;
+    console.log(`  ${kind}: the crawler passed ${s.stats.hazardsPassed}, ground ${n}`); assert.ok(!s.crashed); assert.ok(n >= 1, 'the slowest jump comes down on the top: ' + JSON.stringify(s.stats.grindKinds));
+  });
+  sc(`${biome}: ${kind} (grind piece) with the Shield: the bubble lifts the rider onto its top, no crash`, { autopilot: false, startBiome: biome, patterns: { H: kind, S: 'skip', B: 'cruise' }, upgradeKind: 'shield', upgradeRate: 10, calm: 6, timeScale: 2 }, async (p) => {
+    await startRide(p); const s = await until(p, (q) => (q.stats.smashes || 0) >= 1 || q.crashed, { label: kind + ' shield', allowCrash: true, ms: 60000 });
+    if (s.crashed) { console.log(`  ${kind}: (no Shield picked up before the first one: crashed as an unshielded rider does; not counted)`); assert.strictEqual(s.kind, kind); return; }
+    const s2 = await until(p, (q) => ((q.stats.grindKinds || {})[pathKind] || 0) >= 1 || q.crashed, { label: kind + ' lifted', allowCrash: true, ms: 20000 }); assert.ok(!s2.crashed, 'lifted onto the top and ground on');
+  });
+}
+// ---- round 26, M2 part O: the warning sign. Every run-ending piece whose marked spot is in view carries one (checked every
+// frame against the hazard records the bots steer by: __mmgDebug.warnCheck), nothing else does, none sits on a heart, none is
+// larger than the rider's head allows; a timed piece shows it still and dimmed at rest and pulsing in its tell and while
+// active; config obstacleWarning: false shows none. ----
+const warnWatch = (p, ms) => p.evaluate((ms) => new Promise((res) => { const D = window.__mmgDebug; const t0 = performance.now(); const A = { frames: 0, signs: 0, want: 0, rest: 0, pulse: 0, kinds: {}, missing: [], extra: [], onHeart: [], big: [], minPx: 99, maxPx: 0, zoomMin: 9 };
+  const tick = () => { const c = D.warnCheck(); if (c) { A.frames++; A.signs += c.n; A.want += c.want; A.rest += c.rest; A.zoomMin = Math.min(A.zoomMin, c.zoom); for (const k in c.kinds) A.kinds[k] = (A.kinds[k] || 0) + c.kinds[k]; for (const key of ['missing', 'extra', 'onHeart', 'big']) if (A[key].length < 6) A[key].push(...c[key]);
+    for (const g of D.warns()) { A.minPx = Math.min(A.minPx, g.size); A.maxPx = Math.max(A.maxPx, g.size); if (!g.rest) A.pulse++; } }
+    if (performance.now() - t0 > ms || D.state().crashed) return res(A); requestAnimationFrame(tick); }; tick(); }), ms);
+const warnAssert = (A, label) => { for (const key of ['missing', 'extra', 'onHeart', 'big']) assert.deepStrictEqual(A[key], [], label + ': ' + key); };
+const WARN_KINDS = [['zurich', 'girder'], ['zurich', 'snowball'], ['alps', 'liftrope'], ['caverns', 'stalactite'], ['caverns', 'iceball'], ['oslo', 'mooringline'], ['oslo', 'barrel'], ['tundra', 'icelintel'], ['birch', 'lowbranch'], ['birch', 'rollinglog'], ['vienna', 'pergola'], ['vienna', 'jet'], ['gorge', 'overhang'], ['gorge', 'boulderRoll'], ['barcelona', 'balcony'], ['volcanic', 'lavaspurt'], ['volcanic', 'lavabomb']];
+for (const [biome, kind] of WARN_KINDS) for (const [vw, vh] of [[1280, 720], [390, 844]]) {
+  sc(`warning sign (${vw}x${vh}): ${biome} ${kind} carries it while in view, nothing else does`, { autopilot: 'safe', startBiome: biome, seed: 7, calm: 6, hz2All: true, patterns: { H: kind, S: 'skip', B: 'cruise', J: 'skip' }, timeScale: 1 }, async (p) => {
+    await startRide(p); await until(p, (q) => q.hz2 && q.hz2.k === kind && q.hz2.d < 1400, { label: kind + ' ahead', ms: 40000 }); const A = await warnWatch(p, 9000);
+    console.log(`  ${kind}: ${A.frames} frames, ${A.kinds[kind] || 0} with its sign (${A.rest} at rest), sign ${A.minPx.toFixed(1)}-${A.maxPx.toFixed(1)} px, lowest zoom ${A.zoomMin.toFixed(2)} x base`);
+    warnAssert(A, kind); assert.ok((A.kinds[kind] || 0) > 20, 'its sign was shown'); assert.ok(A.minPx >= 8.5 && A.maxPx <= 16.5, 'size on screen: ' + A.minPx.toFixed(1) + '-' + A.maxPx.toFixed(1)); // (10-16 px at the pulse's peak, 1 / 1.15 of that between beats)
+    if (kind === 'jet' || kind === 'lavaspurt') { assert.ok(A.rest > 0, 'still and dimmed at rest'); assert.ok(A.pulse > 0, 'pulsing in the tell and while active'); } else assert.strictEqual(A.rest, 0, 'only a timed piece rests');
+  }, { viewport: { width: vw, height: vh }, touch: vw < vh });
+}
+// ground obstacles, hearts and several pieces at once: an ordinary ride in every scene (both sizes); and the switch
+for (const biome of ['zurich', 'alps', 'caverns', 'oslo', 'tundra', 'birch', 'vienna', 'gorge', 'barcelona', 'volcanic']) for (const [vw, vh] of [[390, 844]]) { // (the coordinator: at phone size only)
+  sc(`warning sign (${vw}x${vh}): ${biome}, an ordinary ride: every run-ending piece in view has one, nothing harmless, never on a heart`, { autopilot: 'safe', startBiome: biome, seed: 11, hz2All: true, timeScale: 2 }, async (p) => {
+    await startRide(p); const A = await warnWatch(p, 22000); console.log(`  ${biome}: ${A.frames} frames, ${A.want} piece-frames wanted a sign, kinds ${JSON.stringify(Object.keys(A.kinds))}`);
+    warnAssert(A, biome); assert.ok(A.want > 0, 'pieces were met: ' + A.want); // (44 s of the ride: a scene's first pieces come late and far apart)
+  }, { viewport: { width: vw, height: vh }, touch: vw < vh });
+}
+sc('warning sign: config obstacleWarning false shows none', { autopilot: 'safe', startBiome: 'zurich', seed: 11, hz2All: true, obstacleWarning: false, timeScale: 2 }, async (p) => {
+  await startRide(p); const A = await warnWatch(p, 8000); assert.strictEqual(A.signs, 0); assert.ok(A.want > 8, 'pieces were met: ' + A.want);
+});
 // ---- round 17: the board's sound stops in the air (and in a crash) and comes back on landing; the grind only on rails ----
 sc('sound: riding noise 0 within 0.15 s of take-off, back within 0.15 s of landing, grind only on rails, silent in a crash and while frozen', { autopilot: 'safe', startBiome: 'zurich', patterns: { S: 'benchHop' }, timeScale: 1 }, async (p) => {
   await startRide(p);
@@ -222,13 +275,19 @@ for (const [kind, eff] of UP) {
 // ---- round 21: the obstacle artwork path. A generated placeholder art/<scene>/obstacles.svg with the ordered groups at the
 // ordered positions (flat shapes, no real art) is served for a scene (debug.obstArt): the hazards take the art's dimensions,
 // draw the art (balls rotating), and fall back to the code drawing when the file is missing ----
+// (round 26, M2) the piece is found and the run frozen in the same frame, inside the page (a loaded machine ran past it
+// between the test's poll and its freeze: hz2Info then had no entry of the kind); then the entry is polled while frozen
+const frozenInfo = async (p, kind, dist) => {
+  const ok = await p.evaluate(({ kind, dist }) => new Promise((res) => { const D = window.__mmgDebug; const t0 = performance.now(); const tick = () => { const s = D.state(); if (s.screen === 'ride' && !s.crashed && s.hz2 && s.hz2.k === kind && s.hz2.d > 0 && s.hz2.d < dist) { window.GAME_CONFIG.debug.freezeAt = s.t; return res(true); } if (performance.now() - t0 > 40000 || s.crashed) return res(false); requestAnimationFrame(tick); }; tick(); }), { kind, dist: dist || 600 });
+  assert.ok(ok, kind + ': not met within 40 s'); let info; let drawn = 0;
+  for (let i = 0; i < 30; i++) { info = (await p.evaluate(() => window.__mmgDebug.hz2Info())).find((q) => q.kind === kind); drawn = await p.evaluate(() => window.__mmgDebug.obstArtDrawn()); if (info && drawn > 0) break; await p.waitForTimeout(100); }
+  return { info, drawn }; };
 const PH = { girder: '<rect x="60" y="340" width="420" height="60" fill="#2a2440"/><rect x="400" y="400" width="40" height="200" fill="#2a2440"/>', snowball: '<circle cx="1080" cy="470" r="68" fill="#8890b0"/><rect x="1070" y="410" width="20" height="40" fill="#ffffff"/>', 'snow-heap': '<polygon points="1300,600 1450,540 1600,600" fill="#d8dcea"/>',
   pergola: '<rect x="60" y="356" width="460" height="44" fill="#4a3020"/><rect x="440" y="400" width="30" height="200" fill="#4a3020"/>', basin: '<rect x="1000" y="560" width="160" height="40" fill="#807078"/>', jet: '<polygon points="1360,600 1400,600 1420,430 1340,430" fill="#a8d8f0"/>' };
 const phSvg = (ids) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1672 600">' + ids.map((id) => `<g id="${id}">${PH[id]}</g>`).join('') + '</svg>';
-for (const [scene, kind, ids, want] of [['zurich', 'girder', ['girder', 'snowball', 'snow-heap'], { span: 140, under: 100 }], ['zurich', 'snowball', ['girder', 'snowball', 'snow-heap'], { r: 34 }], ['vienna', 'jet', ['pergola', 'basin', 'jet'], { hh: 85 }]]) {
+for (const [scene, kind, ids, want] of [['zurich', 'girder', ['girder', 'snowball', 'snow-heap'], { sec: 240, hh: 40 }], /* (round 26, M2-A: a grind piece: sections of 240 px, the line 40 px over the snow) */ ['zurich', 'snowball', ['girder', 'snowball', 'snow-heap'], { r: 34 }], ['vienna', 'jet', ['pergola', 'basin', 'jet'], { hh: 85 }]]) {
   sc(`obstacle art: a placeholder art/${scene}/obstacles.svg is loaded, ${kind} takes its dimensions and draws it`, { autopilot: 'safe', startBiome: scene, obstArt: [scene], hz2On: true, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
-    await startRide(p); await until(p, (q) => q.hz2 && q.hz2.k === kind && q.hz2.d < 600, { label: kind, ms: 40000 }); await p.evaluate(() => { window.GAME_CONFIG.debug.freezeAt = window.__mmgDebug.state().t + 0.05; }); await p.waitForTimeout(300); // (frozen while it is read: a loaded machine does not run past it)
-    const info = (await p.evaluate(() => window.__mmgDebug.hz2Info())).find((q) => q.kind === kind); const drawn = await p.evaluate(() => window.__mmgDebug.obstArtDrawn());
+    await startRide(p); const { info, drawn } = await frozenInfo(p, kind);
     console.log(`  ${kind}: ${JSON.stringify(info)}, art frames ${drawn}`); assert.ok(info && info.art, 'built from the art'); assert.ok(drawn > 0, 'the art is drawn');
     for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(info[k] - v) <= 1, `${k} from the art: ${info[k]} (want ${v})`);
     await p.evaluate(() => { window.GAME_CONFIG.debug.freezeAt = 0; }); const s = await until(p, (q) => q.stats.hazardsPassed >= 2 || q.crashed, { label: 'passed', allowCrash: true, ms: 40000 }); assert.ok(!s.crashed, 'handled with the art as with the code drawing');
@@ -288,11 +347,10 @@ sc('rollers: the start distance covers the widest view (21:9 at the widest zoom)
 // (round 22) the delivered sheets in the tree: every scene that has art/<scene>/obstacles.svg draws both its hazards from it,
 // with the ordered dimensions, and they are handled as with the code drawing
 const HZ2_SC = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
-const ART_WANT = { girder: { span: 140 }, liftrope: { span: 360 }, stalactite: { span: 110 }, mooringline: { span: 380 }, icelintel: { span: 130 }, lowbranch: { span: 180 }, pergola: { span: 160 }, overhang: { span: 150 }, balcony: { span: 160 }, snowball: { r: 34 }, iceball: { r: 33 }, barrel: { r: 31 }, rollinglog: { r: 30 }, boulderRoll: { r: 36 }, lavabomb: { r: 32 }, jet: {}, lavaspurt: {} };
+const ART_WANT = { girder: { sec: 240, hh: 40 }, liftrope: { sec: 360, hh: 60 }, stalactite: { span: 110 }, mooringline: { sec: 380, hh: 60 }, icelintel: { span: 130 }, lowbranch: { span: 180 }, pergola: { span: 160 }, overhang: { span: 150 }, balcony: { sec: 201, hh: 56 }, /* (round 26, M2-A: the four grind pieces: the length of one section of their line (the piece is 3 or more of them) and its height over the snow) */ snowball: { r: 34 }, iceball: { r: 33 }, barrel: { r: 31 }, rollinglog: { r: 30 }, boulderRoll: { r: 36 }, lavabomb: { r: 32 }, jet: {}, lavaspurt: {} };
 for (const scene of Object.keys(HZ2_SC).filter((q) => require('fs').existsSync(require('path').join(__dirname, '..', 'art', q, 'obstacles.svg')))) for (const kind of HZ2_SC[scene]) {
   sc(`obstacle art (delivered): art/${scene}/obstacles.svg draws ${kind} with its ordered dimensions`, { autopilot: 'safe', startBiome: scene, hz2On: true, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
-    await startRide(p); await until(p, (q) => q.hz2 && q.hz2.k === kind && q.hz2.d < 600, { label: kind, ms: 40000 }); await p.evaluate(() => { window.GAME_CONFIG.debug.freezeAt = window.__mmgDebug.state().t + 0.05; }); await p.waitForTimeout(300); // (frozen while it is read: a loaded machine does not run past it)
-    const info = (await p.evaluate(() => window.__mmgDebug.hz2Info())).find((q) => q.kind === kind); const drawn = await p.evaluate(() => window.__mmgDebug.obstArtDrawn());
+    await startRide(p); const { info, drawn } = await frozenInfo(p, kind);
     console.log(`  ${scene} ${kind}: ${JSON.stringify(info)}, art frames ${drawn}`); assert.ok(info && info.art, 'built from the delivered art'); assert.ok(drawn > 0, 'the delivered art is drawn');
     for (const [k, v] of Object.entries(ART_WANT[kind])) assert.ok(Math.abs(info[k] - v) <= 1, `${k} from the art: ${info[k]} (want ${v})`);
     await p.evaluate(() => { window.GAME_CONFIG.debug.freezeAt = 0; }); const s = await until(p, (q) => q.stats.hazardsPassed >= 2 || q.crashed, { label: 'passed', allowCrash: true, ms: 40000 }); assert.ok(!s.crashed, 'handled with the delivered art');

@@ -147,7 +147,16 @@ out of the way of the rider and the next hazard. `tests/audit.js` checks all of 
 scale follows the window height) and low in the frame, so the backdrop reads like the client's reference picture;
 it pulls back slowly with speed and, for a big feature (big air, launches, structures, the loop), eases out on the approach, never at take-off.
 Round 19: an ordinary jump never zooms; zoom-out is limited to ~10 % per second and zoom-in to ~6 % per second, both eased; the zoom is held
-until 0.8 s after a landing and never let in while airborne. Round 20 rebuilt the panning around the rider: on the snow the rider's middle sits at
+until 0.8 s after a landing and never let in while airborne. Round 26 (table `CAMZ` in `src/60-player.js`): the view stays at its base zoom and pulls back only for what it must
+show. Speed: what the rider rides towards (a ground obstacle and its warning sign) is in view at least 0.9 s before he reaches it; on a phone 0.65 s,
+after the rider has moved from 25 % to 14 % of the width for reach (a phone's view is ~550 px of slope at the base zoom: a close view and 0.9 s of
+warning cannot both be had there). At 1280×720 that needs no pull-back up to about 1350 px/s. A big air pulls back only as far as its landing needs
+to be in view half a second before touchdown (from the flight's fall height; nothing under ~600 px of fall), starting only as early as that takes;
+a drop off a rail's or deck's end the same; a structure at most 10 % (14 % on a phone); only the loop and the big ski hill take what they need. An
+ordinary jump never pulls back, and the way back to the base zoom goes on through ordinary jumps (rates: out ~14 % per second, in ~16 %); it waits
+0.3 s after a set piece, goes only as far as the next big air will need if that one starts within 2.6 s (no zoom-in just before the next pull-back),
+and in a tall flight outside any set piece only as far as that flight's own landing needs. The speed's zoom moves only when the rule's value leaves
+a narrow window around it (5 % further out, 2 % closer: no breathing with every bump), except at the base zoom, which is always reached. Round 20 rebuilt the panning around the rider: on the snow the rider's middle sits at
 62 % of the view height over the snow's height averaged over ±0.6 s of travel (known terrain, so the frame bends early and gently through a crest
 or a chute's end); in the air after a take-off from the snow the frame keeps following that averaged snow (a hop happens inside a still frame),
 otherwise a Hermite curve from the take-off to the predicted landing (rails and decks included) with no step in velocity at either end; before
@@ -187,15 +196,41 @@ simulated: a fast rider's full jump), so the perfect bot never meets an unreacta
 (`debug.autopilot: 'newcomer' | 'skilled'`: reaction delay, timing jitter, occasional misjudgment, limited look-ahead).
 
 **Run-ending hazards (round 19).** Every scene has new kinds from at least two families, drawn in its look and attached to something visible:
-overhead pieces you ride under and must not jump into (Zurich girder, Alps lift rope, caverns stalactite, Oslo mooring line, tundra ice lintel,
-birch low limb, Vienna pergola, gorge overhang, Barcelona balcony); rolling ones (round 26: already rolling when they first come into view on any screen, set off `ROLL.view` = 4200 px ahead of the
+overhead pieces you ride under and must not jump into (caverns stalactite, tundra ice lintel,
+birch low limb, Vienna pergola, gorge overhang; until round 26 also the Zurich girder, the Alps lift rope, the Oslo mooring line and the Barcelona balcony, which are grind pieces now, see below); rolling ones (round 26: already rolling when they first come into view on any screen, set off `ROLL.view` = 4200 px ahead of the
 rider, no heap; ball and rider reach a planned meeting point together whatever the rider does), jumped
 like a ground hazard (once passed they are harmless, keep rolling, fall behind and are removed out of view) (Alps snowball, caverns ice ball, Oslo barrel, birch log, gorge boulder, volcanic lava bomb); timed ones that warn for 0.8 s
 and are live 0.9 s of every 2.4 s, passed while they rest or jumped (Vienna jet, volcanic lava spurt; Barcelona's swinging gate was removed in round 26, the scene keeps its balcony and its planters). None needs a tuck, a
 flip or a power-up. The first minute is unchanged; overhead kinds unlock at 3.0 km, rolling at 3.9 km, timed at 4.8 km, pairs at 6.5 km
 (≈ 2:10); a kind's first two meetings come alone, in the easy form, with calm around them and a hint the first time. With the Shield on, rolling kinds and
-the brittle overhead ones (stalactite, ice lintel, low limb, pergola, overhang) shatter ("Smash"); the iron ones and the ropes (girder, lift rope,
-mooring line, balcony) deflect the rider down under them, and a live jet or spurt deflects him through ("Deflect"); the run goes on either way. Code: `src/57-hazards.js`.
+the brittle overhead ones (stalactite, ice lintel, low limb, pergola, overhang) shatter ("Smash"); a grind piece (girder, lift rope,
+mooring line, balcony) lifts the rider onto its top, where he grinds on, and a live jet or spurt deflects him through ("Deflect"); the run goes on either way. Code: `src/57-hazards.js`.
+
+**Grind pieces (round 26, family `grind`).** The Zurich girder, the Alps lift rope, the Oslo mooring line and the Barcelona balcony
+stand low and block the slope: there is no way under. Riding into one ends the run; a jump that comes down on its top is a grind
+along it with the ordinary rail mechanics (score "Girder grind" / "Rope grind" / "Balcony grind", hearts along the top, a hop off
+the end). A piece is the delivered section repeated end to end (3 to 6-9 sections), as long as the jump that clears its front face
+flies plus a margin: a jump over the face comes down on the top, not behind it. Each section follows the snow between its ends. The
+table `GRIND` in `src/57-hazards.js` holds each kind's top over the snow (girder 40 px, rope posts 60 px with the rope sagging 24 px
+between them: the delivered sag drawn at 0.6 of its height, balcony railing 56 px: none higher than a bench, 66 px, all within a
+plain tap jump at the slowest speed, see the `grindTop` rows of `__mmgDebug.jumpTable()`), the section's length and where in the
+delivered artwork the line runs. They are drawn before the terrain, so columns and posts go down behind the snow edge; the balcony is
+the art's slab, railing and pots without its house. Bots and the fairness monitor see an ordinary 60 x 30 px obstacle at the front face. Unlock distance as
+the overhead family (3.0 km); in a pair the grind piece comes first. Hint: "Low girder: jump onto it and grind." (and the like).
+
+**Warning sign (round 26).** Every piece that ends the run carries a small red triangle with a white "!" in addition to its red rim
+(`config.js` `obstacleWarning`, default true): over a ground obstacle, hanging under an overhead piece's uphill end, beside a grind
+piece's front face, carried along by a roller, over a giant from its tell on. It pulses (scale 1 to 1.15 with a soft halo, twice a
+second, all signs in phase; still under `prefers-reduced-motion`); a fountain jet or lava spurt at rest shows it still and dimmed.
+It is shown from the moment the piece is in view until the rider is past, never on anything harmless, and moves up where a heart is
+in its place. Two pre-made sprites drawn with `drawImage` (`drawWarnings` in `src/75-render-world.js`), fixed in size on screen
+(the rider's head at the pulse's peak, 10 to 16 px; on a phone 10 to 11.5 px). Debug hooks: `__mmgDebug.warns()`, `warnCheck()`, `warnContrast()`.
+
+**Barcelona backdrop (round 26).** Under the skyline the city carries on down towards the slope: two more rows of the delivered city
+strip (`config.js`, biomes.barcelona.art.layers, marked M2-H), nearer, lower and paler, so a high or pulled-back view shows roofs in
+morning haze where there was a blank band of mist. Both rows use the strip without the sail-shaped tower (it stays a single
+landmark in the first row), every second copy mirrored; the layer flag `seamless` (`src/70-backdrop.js`) keeps mirrored copies
+stretched to their slots, edge to edge. tests/backdrop.js checks the rows (present, hazed, no seams).
 
 **Giant rollers (round 22).** Late in a run (from ~5.6 km) a ball two rider heights across, the scene's own roller kind
 scaled up, comes in two forms (src/58-giants.js). *Crossing*: it rolls down a chute from the hillside behind the track and

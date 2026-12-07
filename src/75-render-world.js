@@ -542,6 +542,7 @@ function drawPath(p, P, t) {
   else if (p.kind === 'aurora') { ctx.save(); ctx.globalAlpha = 0.8; if (!wlDraw(p.wlR || (p.wlR = {}), 0, P, () => rideStrip(p))) rideStrip(p); ctx.restore(); }
 }
 function drawPathShape(p, P, t) {
+  if (p.hz2) return; // [M2-A] a grind hazard draws itself (57-hazards.js); its path only brings the orange ride strip along the top
   const w = world; const a = p.pts[0]; const b = p.pts[p.pts.length - 1];
   switch (p.kind) {
     case 'slopeRail': { // a long low rail on two legs following the gradient, snow on top (palette-coloured per biome)
@@ -1069,6 +1070,44 @@ function drawRider(r, alpha, t) {
 /* ---------------- the world pass ---------------- */
 // a world x for text of world width w centred there, moved so the whole text stays on screen
 function inView(x, w, cx, s) { const lo = cx - W / 2 / s + w / 2 + 8 / s; const hi = cx + W / 2 / s - w / 2 - 8 / s; return lo > hi ? cx : clamp(x, lo, hi); }
+/* [M2-O] (round 26) the warning sign: a small red triangle with a snow-white "!" and a thin ink edge floats just over
+ * every piece that ends the run (over an overhead piece: at its underside's level, at the end the rider comes to; on a
+ * grind piece: at its front face), the same in all ten scenes, in addition to the piece's red rim. From the moment the
+ * piece is in view until the rider is past it; a rolling piece carries it along. It pulses (scale 1 -> 1.15 and a soft
+ * halo, twice a second, all signs in phase); a timed piece at rest (riding over it is safe then) shows it still and dimmed.
+ * Never on anything harmless. It is drawn before the hearts and moved up where it would sit on one. Two pre-made sprites
+ * (the sign, the halo) scaled by drawImage: no path, no filter, no shadow per frame. Its size on screen follows the
+ * rider's head (WARN.head world px at the view's zoom, the pulse included), never under WARN.min px (readable on a phone;
+ * only when the view is pulled far back is that more than the head) and never over WARN.max px. config obstacleWarning:
+ * false switches it off.
+ * WARN.list: what the last frame showed (the tests: __mmgDebug.warns()). */
+const WARN = { on: CFG.obstacleWarning !== false && DBG.obstacleWarning !== false, head: 22, min: 10, max: 16, pulse: 0.15, hz: 2, c: null, halo: null, list: [], T: { x: 0, y: 0 } };
+function warnSprites() {
+  if (WARN.c) return;
+  const css = (name, fb) => { try { const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return v || fb; } catch (e) { return fb; } };
+  const mk = (paint) => { const c = document.createElement('canvas'); c.width = 96; c.height = 96; paint(c.getContext('2d')); return c; };
+  WARN.c = mk((g) => { g.lineJoin = 'round'; g.beginPath(); g.moveTo(48, 12); g.lineTo(86, 82); g.lineTo(10, 82); g.closePath();
+    g.lineWidth = 14; g.strokeStyle = css('--ink', '#1b1b2f'); g.stroke(); g.lineWidth = 7; g.strokeStyle = DZ.warnA; g.stroke(); g.fillStyle = DZ.warnA; g.fill();
+    g.fillStyle = css('--snow', '#ffffff'); g.fillRect(43, 32, 10, 27); g.beginPath(); g.arc(48, 70, 6, 0, TAU); g.fill(); });
+  WARN.halo = mk((g) => { const gr = g.createRadialGradient(48, 48, 8, 48, 48, 48); gr.addColorStop(0, 'rgba(232,69,44,0.6)'); gr.addColorStop(1, 'rgba(232,69,44,0)'); g.fillStyle = gr; g.fillRect(0, 0, 96, 96); });
+}
+function drawWarnings(t, x0, x1, s, yTop) {
+  WARN.list.length = 0; if (!WARN.on || WARN.off || SKIP.has('warn') || HIDE.kind) return; /* (WARN.off, HIDE.kind: the contrast checks' renders without them) */ const w = world; const r = R; if (!w || !r) return; warnSprites();
+  const size = clamp(WARN.head * s, WARN.min, WARN.max) / (1 + WARN.pulse) / s; /* (at the pulse's peak: the rider's head, never under WARN.min nor over WARN.max px on screen; between beats 1 / 1.15 of that) */ const beat = reduceMotion.matches ? 0.5 : 0.5 + 0.5 * Math.sin(t * TAU * WARN.hz); /* (reduced motion: shown, not pulsing) */ const rx = r.x; const T = WARN.T;
+  const put = (kind, ax, ay, rest) => { // (ax, ay): where the sign's foot points; moved up while a heart is in its place
+    if (ax < x0 + 40 - size || ax > x1 - 40 + size) return; // (x0, x1: the view and 40 px each side)
+    for (let n = 0; n < 4; n++) { let onHeart = false; for (let i = 0; i < w.hearts.length; i++) { const h = w.hearts[i]; if (h.taken || (h.x != null && Math.abs(h.x - ax) > 400)) continue; w.heartPos(h, T); if (Math.abs(T.x - ax) < size * 0.5 + 16 && T.y > ay - size - 16 && T.y < ay + 16) { onHeart = true; break; } } if (!onHeart) break; ay -= size + 18; }
+    const k = rest ? 1 : 1 + WARN.pulse * beat; const sz = size * k; WARN.list.push({ kind, x: ax, y: ay, size: sz * s, rest: !!rest });
+    if (!rest && !HIDE.noGlow) { ctx.globalAlpha = 0.25 + 0.4 * beat; const hs = size * 2.1; ctx.drawImage(WARN.halo, ax - hs / 2, ay - size * 0.5 - hs / 2, hs, hs); }
+    ctx.globalAlpha = rest ? 0.45 : 1; ctx.drawImage(WARN.c, ax - sz / 2, ay - sz, sz, sz); ctx.globalAlpha = 1; };
+  for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (k.smashed || rx > k.x + k.w * 0.5 || k.x < x0 - 60 || k.x > x1 + 60) continue; put(k.kind, k.x, w.ry(k.x) - k.h - 8); }
+  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; if (o.smashed || o.gone) continue;
+    if (o.giant) { if (o.st === 'wait' || (o.fam === 'cross' && rx > o.x + o.r)) continue; put(o.kind, o.x, Math.max(w.ry(o.x) - 2 * o.r - 10, yTop + 130 / s + size)); continue; } // a giant: over the ball (a crossing one: over where it crosses, from its tell on), kept under the score line when the ball's top is out of view
+    if (o.fam === 'over') { if (rx > o.x1) continue; put(o.kind, o.x0 + 14, o.under(o.x0 + 14) + size + 6); } // hanging just under the underside's uphill end: where a head would hit
+    else if (o.fam === 'grind') { if (rx > o.x0 + 20) continue; put(o.kind, o.x0 - size * 0.5 - 6, (o.line(o.x0) + w.ry(o.x0)) / 2 + size * 0.5); } // beside its front face
+    else if (o.fam === 'roll') { if (!o.rel || o.passed) continue; put(o.kind, o.x, w.ry(o.x) - 2 * o.r - 10); }
+    else { if (rx > o.x + o.ww) continue; const ph = hz2Phase(o); put(o.kind, o.x, w.ry(o.x) - o.hh - 10, !(ph.on || ph.tell)); } }
+}
 function drawWorld(P, alpha, t) {
   const w = world; const r = R;
   const cx = lerp(cam.px, cam.x, alpha); const cy = lerp(cam.py, cam.y, alpha); const s = lerp(cam.ps, cam.s, alpha);
@@ -1087,6 +1126,8 @@ function drawWorld(P, alpha, t) {
   for (const q of w.gates) { if (q.x < x0 - 120 || q.x > x1 + 120) continue; drawGatePost(q, P, t); } // (round 26) and a speed gate's post
   for (let i = 0; i < w.paths.length; i++) { const p = w.paths[i]; if (p.bx1 + p.ox < x0 - 60 || p.bx0 + p.ox > x1 + 60) continue; if (preTerrain(p)) drawPath(p, P, t); }
   for (let i = 0; i < w.gaps.length; i++) { const g = w.gaps[i]; if (g.x1 < x0 || g.x0 > x1) continue; drawGapFill(g, P, yBot, t); } // (round 17) nothing else is drawn in a hole: the stream stones and the drifting floe are gone
+  // [M2-A] a grind piece (low girder, lift rope, mooring line, balcony) stands behind the snow edge: its posts and columns go down into the snow
+  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; if (o.fam !== 'grind' || o.x1 + 260 < x0 || o.x0 - 260 > x1) continue; drawHz2(o, P, t); }
   // natural hazards go behind the snow edge: drawn before the terrain so the snow lip covers their base
   for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (!NATURAL.has(k.kind) || k.x < x0 - 60 || k.x > x1 + 60) continue; drawObstacle(k, w.ry(k.x), P, t); }
   // terrain, split by the holes: cached tiles on a GPU canvas, plain fills in software (round 25, see GPU)
@@ -1107,10 +1148,11 @@ function drawWorld(P, alpha, t) {
   for (const q of w.gates) { if (q.x < x0 - 120 || q.x > x1 + 120) continue; drawGate(q, P, t); }
   for (let i = 0; i < w.paths.length; i++) { const p = w.paths[i]; if (p.bx1 < x0 - 60 || p.bx0 > x1 + 60) continue; if (!preTerrain(p)) drawPath(p, P, t); }
   for (let i = 0; i < w.vents.length; i++) { const v = w.vents[i]; if (v.x > x0 - 60 && v.x < x1 + 60) drawVent(v, P, t); }
-  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; const a = o.fam === 'roll' ? o.x - 560 : o.fam === 'cross' ? o.x0 - 460 : (o.x0 != null ? o.x0 : o.x) - 260; const b = o.fam === 'roll' ? o.x + 80 : (o.x1 != null ? o.x1 : o.x) + 260; /* (round 21: the surroundings reach out) */ if (b < x0 || a > x1) continue; drawHz2(o, P, t); } // (round 19) the new hazard families
+  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; if (o.fam === 'grind') continue; /* [M2-A] drawn before the terrain */ const a = o.fam === 'roll' ? o.x - 560 : o.fam === 'cross' ? o.x0 - 460 : (o.x0 != null ? o.x0 : o.x) - 260; const b = o.fam === 'roll' ? o.x + 80 : (o.x1 != null ? o.x1 : o.x) + 260; /* (round 21: the surroundings reach out) */ if (b < x0 || a > x1) continue; drawHz2(o, P, t); } // (round 19) the new hazard families
   for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (NATURAL.has(k.kind) || k.x < x0 - 60 || k.x > x1 + 60) continue; drawObstacle(k, w.ry(k.x), P, t); }
   for (let i = 0; i < w.items.length; i++) { const it = w.items[i]; if (it.taken || it.x < x0 - 60 || it.x > x1 + 60) continue; drawItem(it, t); }
   drawFlags(x0, x1, t);
+  drawWarnings(t, x0, x1, s, top + 60); // [M2-O] before the hearts: a heart is never covered
   if (!SKIP.has('hearts')) drawHearts(t, x0, x1, s);
   drawRider(r, alpha, t);
   { // the action the foreground must not cover (screen boxes, CSS px): the rider, and the next hazard or hole within ~1.4 s
