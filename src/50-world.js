@@ -16,7 +16,7 @@ const PHYS = {
 };
 // how much stronger a jump is at speed sp (1 up to jumpV / jumpTan ≈ 1040 px/s, then proportional, capped at jumpMax)
 const jumpScale = (sp) => clamp(sp * PHYS.jumpTan / PHYS.jumpV, 1, PHYS.jumpMax / PHYS.jumpV);
-const SCORE = { heart: 5, flip: 25, grab: 15, grabFlip: 20, perfect: 8, loop: 120, perfectLoop: 40, grindBase: 8, grindPerM: 1, gap: 10, nearMiss: 10, steam: 25, smash: 15, iceRun: 15, airPerS: 20, airPer100: 6, arc: 20, hop: 15, hopAll: 40, spring: 30 };
+const SCORE = { heart: 5, flip: 25, grab: 15, grabFlip: 20, perfect: 8, loop: 120, grindBase: 8, grindPerM: 1, gap: 10, nearMiss: 10, steam: 25, smash: 15, iceRun: 15, airPerS: 20, airPer100: 6, arc: 20, hop: 15, hopAll: 40, spring: 30 };
 SCORE.gate = 15; SCORE.gatesAll = 50; SCORE.ledge = 40; SCORE.pad = 15;
 const ROPE_DIP = 16; const ROPE_POP = 300; // the rope bridge: how far the planks give under the rider (px), the small flick off its end (px/s)
 // hazards stand on the ground (nothing hangs in the air); the visible part is ~0.9-1.0x rider height (~70 px)
@@ -66,7 +66,7 @@ function jumpReach(v, lipSlope, jv, drop) {
 
 /* ---------------- Path: everything the rider can attach to ----------------
  *   mode 'ride'  catch from above, ride to the end, a jump leaves it (rails, logs, arches, aurora)
- *   mode 'loop'  entered from the ground, ride through, a tap only matters at the apex ring */
+ *   mode 'loop'  entered from the ground, ride through, a tap does nothing in it (round 26: the apex ring is gone) */
 function Path(kind, mode, pts, extra) {
   this.kind = kind; this.mode = mode; this.pts = pts; this.ox = 0; this.used = false;
   const n = pts.length; this.cum = new Float64Array(n); this.ang = new Float64Array(n);

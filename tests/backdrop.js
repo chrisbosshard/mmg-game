@@ -123,5 +123,34 @@ const PORT = 8520; const GAME_SECONDS = Number(process.env.SECONDS || 300);
   const s10 = await st(f9.page); assert.ok(s10.art.failed >= 3, JSON.stringify(s10.art));
   assert.deepStrictEqual(f9.errors.filter((e) => !/Failed to load resource|404/.test(e)), []);
   console.log('ok Volcanic art missing -> painters: ' + JSON.stringify(s10.art));
+  // (round 26) the sizes of every picture are made by createImageBitmap off the main thread. Chromium makes an EMPTY bitmap
+  // of a vector without a width and height of its own (every strip outside Zurich): no scaled drawing may be empty, in
+  // scenes of both kinds; the foreground pieces have their alpha grid and the lit strips their windows before they are
+  // drawn; the next scene's strips are scaled ahead of its boundary; and the old way (debug.artBitmap false) draws too
+  for (const [scene, bmp] of [['zurich', true], ['alps', true], ['caverns', true], ['tundra', true], ['caverns', false]]) {
+    const fa = await openGame(b, PORT, { debug: Object.assign({ autopilot: 'safe', timeScale: 2, startBiome: scene, seed: 7 }, bmp ? {} : { artBitmap: false }), viewport: { width: 1280, height: 720 } });
+    await startRide(fa.page); await fa.page.waitForTimeout(5000);
+    // (the next scene's files come in after this scene's own: on a loaded machine that can take longer than 5 s. Wait for them, but only while the ride is still in its first scene)
+    if (bmp) await fa.page.waitForFunction((scene) => { const D = window.__mmgDebug; const a = D.artState(); const next = a.recent.filter((id) => id !== scene)[0]; return D.state().biome !== scene || (next && a.list.filter((q) => q.src.includes('/' + next + '/') && q.scaled > 0).length >= 3); }, scene, { timeout: 30000, polling: 500 }).catch(() => {});
+    const a = await fa.page.evaluate(() => window.__mmgDebug.artState()); const sa = await st(fa.page);
+    if (bmp) assert.strictEqual(sa.biome, scene, `${scene}: still in the first scene when its art is checked`);
+    assert.strictEqual(a.bmp, bmp, `${scene}: sizes made ${bmp ? 'by createImageBitmap' : 'the old way'}`);
+    const mine = a.list.filter((q) => q.src.includes('/' + scene + '/')); const scaled = mine.filter((q) => q.scaled > 0); const blank = a.list.filter((q) => q.blank > 0).map((q) => q.src);
+    assert.deepStrictEqual(blank, [], `${scene}: scaled drawings that came out empty`);
+    assert.ok(scaled.length >= 5 && sa.art.failed === 0 && sa.art.drawn > 50, `${scene}: its strips are scaled and drawn: ${scaled.length} of ${mine.length}, ${JSON.stringify(sa.art).slice(0, 120)}`);
+    if (bmp) {
+      const noGrid = a.list.filter((q) => q.want.grid && q.ok && !q.grid).map((q) => q.src); assert.deepStrictEqual(noGrid, [], `${scene}: foreground pieces without their alpha grid`);
+      const noWarm = a.list.filter((q) => q.want.warm && q.ok && q.warm == null).map((q) => q.src); assert.deepStrictEqual(noWarm, [], `${scene}: lit strips without their windows`);
+      const next = a.recent.filter((id) => id !== scene)[0]; const nx = a.list.filter((q) => next && q.src.includes('/' + next + '/') && /\.(svg|webp)$/.test(q.src) && q.scaled > 0);
+      assert.ok(next && nx.length >= 3, `${scene}: the next scene (${next}) has strips scaled ahead of its boundary: ${nx.length}`);
+      // every strip of this scene and the next, made both ways at 240 px: the bitmap is the picture the file itself draws (same natural size, same edges: no margins, so the strips of a plane still butt. The edge columns may differ by the two resize filters, a few of 255; a margin makes them 0)
+      const strips = a.list.filter((q) => q.ok && q.svg && !q.src.includes('#') && !q.want.grid && (q.src.includes('/' + scene + '/') || q.src.includes('/' + next + '/'))).map((q) => q.src); const off = [];
+      for (const src of strips) { const d = await fa.page.evaluate((s) => window.__mmgDebug.artDiff(s, 240), src); if (!d || !d.bmp || !d.same || d.mean > 0.5 || Math.abs(d.edgeFile[0] - d.edgeBitmap[0]) > 12 || Math.abs(d.edgeFile[1] - d.edgeBitmap[1]) > 12) off.push(src + ' ' + JSON.stringify(d)); }
+      assert.ok(strips.length >= 8, `${scene}: strips compared: ${strips.length}`); assert.deepStrictEqual(off, [], `${scene}: strips whose bitmap differs from the file drawn directly`);
+      console.log(`ok ${scene}: ${strips.length} strips (this scene and ${next}) made both ways: the same pictures, edge to edge`);
+      console.log(`ok ${scene}: ${scaled.length} of its pictures scaled by createImageBitmap, none empty; grids and lit windows ready; next scene ${next}: ${nx.length} strips scaled ahead`);
+    } else console.log(`ok ${scene} with debug.artBitmap false (the old way): ${scaled.length} pictures scaled, none empty`);
+    assert.deepStrictEqual(fa.errors, []); await fa.ctx.close();
+  }
   await b.close(); srv.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

@@ -273,7 +273,7 @@ window.GAME_CONFIG = (function () {
           { src: ['art/vienna/topiary.svg#cone-small', 'art/vienna/topiary.svg#cone-medium'], painter: 'none', depth: 0.14, bottom: 0.632, height: 0.06, gap: [260, 900], haze: 0.35 },
           // a nearer, lower terrace level (the same strip, larger): the big cones stand on it instead of on an empty plain
           { src: 'art/vienna/gardens.svg', painter: 'none', depth: 0.22, bottom: 0.775, height: 0.13, gap: [0, 0], fog: 0.3, fogFloor: true },
-          { src: ['art/vienna/topiary.svg#cone-tall', 'art/vienna/topiary.svg#cone-medium', 'art/vienna/topiary.svg#cone-small'], painter: 'vienna.topiary', depth: 0.3, bottom: 0.745, height: 0.17, gap: [500, 1500] }
+          { src: ['art/vienna/topiary.svg#cone-tall', 'art/vienna/topiary.svg#cone-medium', 'art/vienna/topiary.svg#cone-small'], painter: 'vienna.topiary', depth: 0.3, bottom: 0.735, height: 0.15, gap: [500, 1500], haze: 0.42 } // (round 26) hazed and a little smaller: these cones have the topiary obstacle's shape and stood dark right behind the track
         ],
         foreground: [
           { src: 'art/vienna/foreground.svg#statue', painter: 'fg.statue', depth: 1.4, bottom: 1.03, height: 0.5, weight: 0.3 },

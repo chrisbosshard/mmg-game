@@ -68,20 +68,19 @@ const CHAL = [
     ['birch', 'walkway', 'treetop walk: onto the walkway, platform to platform between the birch trunks, down the last stair-span'],
     ['vienna', 'glasshouse', 'glass house: from the terrace onto the glass roof, over the dome, off its far end'],
     ['barcelona', 'aqueduct', 'aqueduct: onto it on the crest, along the arches on their piers, off the end pier'],
-    ['gorge', 'trestle', 'mine trestle: onto the cart track at the mine mouth, across the side canyon on timber bents, off the buffer stop'],
-    ['volcanic', 'pipeline', 'steam pipeline: onto the pipe at the plant, over the expansion loops on its stilts, off the end cap']
+    ['gorge', 'trestle', 'mine trestle: onto the cart track on the crest, across the side canyon on timber bents, off the buffer stop'],
+    ['volcanic', 'pipeline', 'steam pipeline: onto the pipe at its flange on the crest, over the expansion loops on its stilts, off the end cap']
   ].map(([b, id, label]) => [b, id, (s) => (s.stats.structs[id] || 0) >= 1 && ((s.stats.offSlopeBy || {})[id] || 0) >= 1.5, (s) => `completed ${s.stats.structs[id]}, longest stretch three rider heights up ${(s.stats.offSlopeBy || {})[id]} s, hops ${s.stats.hops[id] || 0}`, label]),
   // round 19: set pieces built on other kinds of movement
   ...[['alps', 'megaRamp', 'huge ramp: down the snow face, a jump at the lip, a long glide over the valley (the banner\'s air time)'],
     ['oslo', 'skiHill', 'ski-jump hill: down the in-run on its tower, a jump at the table, a glide past the K-line (the distance banner)'],
     ['barcelona', 'awnings', 'market awnings: onto the first awning, each bounces the rider up to the next'],
-    ['birch', 'firTops', 'fir tops: onto the first snowy fir top, each bounces the rider on'],
     ['gorge', 'wallRide', 'wall ride: up the curved face of the rock fin to its top'],
     ['tundra', 'iceBridge', 'ice bridge: ridden to its end ahead of the collapse behind the rider'],
     ['caverns', 'iceTube', 'ice tube: into the tube, shot through by its speed strip and out over the drop']
   ].map(([b, id, label]) => [b, id, (s) => (s.stats.structs[id] || 0) >= 1, (s) => `completed ${s.stats.structs[id]}, bounces ${s.stats.bounces || 0}, ramp air ${(s.stats.rampLast || {}).air || '-'} s`, label])
 ];
-const CHAL_NAMES = { geysers: 'Geysers', benchHop: 'Bench hop', chairlift: 'Chairlift', rooftops: 'Rooftops', iceArch: 'Ice arches', skiJump: 'Ski jump', skiHill: 'Ski-jump hill', megaRamp: 'Huge ramp', icebound: 'Icebound ship', walkway: 'Treetop walk', glasshouse: 'Glass house', aqueduct: 'Aqueduct', trestle: 'Mine trestle', pipeline: 'Steam pipeline', megaRamp: 'Huge ramp', awnings: 'Market awnings', firTops: 'Fir tops', wallRide: 'Wall ride', iceBridge: 'Ice bridge', iceTube: 'Ice tube', doubleFlight: 'Double flight', ropeBridge: 'Rope bridge', boatHop: 'Boat hop', crystalSpring: 'Crystal spring', sandstoneSpring: 'Sandstone spring', auroraGates: 'Aurora gates', slalomGates: 'Slalom gates', gardenGates: 'Garden gates', logRamps: 'Log ramps', mosaicSnake: 'Mosaic snake', basaltHop: 'Basalt columns' };
+const CHAL_NAMES = { geysers: 'Geysers', benchHop: 'Bench hop', chairlift: 'Chairlift', rooftops: 'Rooftops', iceArch: 'Ice arches', skiJump: 'Ski jump', skiHill: 'Ski-jump hill', megaRamp: 'Huge ramp', icebound: 'Icebound ship', walkway: 'Treetop walk', glasshouse: 'Glass house', aqueduct: 'Aqueduct', trestle: 'Mine trestle', pipeline: 'Steam pipeline', megaRamp: 'Huge ramp', awnings: 'Market awnings', wallRide: 'Wall ride', iceBridge: 'Ice bridge', iceTube: 'Ice tube', doubleFlight: 'Double flight', ropeBridge: 'Rope bridge', boatHop: 'Boat hop', crystalSpring: 'Crystal spring', sandstoneSpring: 'Sandstone spring', auroraGates: 'Aurora gates', slalomGates: 'Slalom gates', gardenGates: 'Garden gates', logRamps: 'Log ramps', mosaicSnake: 'Mosaic snake', basaltHop: 'Basalt columns' };
 // the hard form of every challenge (debug.hard): it comes up, is completed by the bot and pays out as 'Pro ...'
 for (const [biome, id, pred, info] of CHAL) {
   sc(`${biome}: challenge ${id}, hard form: completed and paid as Pro`, { autopilot: 'safe', startBiome: biome, patterns: { S: id }, hard: true, timeScale: 2 }, async (p) => {
@@ -107,7 +106,7 @@ for (const [biome, id, pred, info, label] of CHAL) {
   });
 }
 // ---- round 18: a rider who misses a structure's entry rides the slope under it: no crash, nothing unfair, on to the next scene ----
-for (const [biome, id] of [['alps', 'chairlift'], ['zurich', 'rooftops'], ['caverns', 'iceArch'], ['tundra', 'icebound'], ['birch', 'walkway'], ['vienna', 'glasshouse'], ['barcelona', 'aqueduct'], ['gorge', 'trestle'], ['volcanic', 'pipeline'], ['barcelona', 'awnings'], ['birch', 'firTops'], ['gorge', 'wallRide'], ['tundra', 'iceBridge'], ['caverns', 'iceTube']]) {
+for (const [biome, id] of [['alps', 'chairlift'], ['zurich', 'rooftops'], ['caverns', 'iceArch'], ['tundra', 'icebound'], ['birch', 'walkway'], ['vienna', 'glasshouse'], ['barcelona', 'aqueduct'], ['gorge', 'trestle'], ['volcanic', 'pipeline'], ['barcelona', 'awnings'], ['gorge', 'wallRide'], ['tundra', 'iceBridge'], ['caverns', 'iceTube']]) {
   sc(`${biome}: ${id} missed: the slope under it is clear`, { autopilot: 'tapper', startBiome: biome, patterns: { S: id }, noStruct: true, timeScale: 2 }, async (p) => {
     await startRide(p); let seen = false;
     const s = await until(p, (q) => { if (q.stF != null && q.stF > 0.5 && q.grounded) seen = true; return seen && q.stF == null; }, { label: id + ' missed', ms: 60000 });
@@ -133,7 +132,7 @@ sc('alps: huge ramp rolled off without a jump lands safely', { autopilot: false,
 // ---- round 19: the new hazard kinds. Handled right (the safe bot: stays down under overhead ones, jumps rolling and timed
 // ones) they are survived and their hint shows once; handled wrong (debug.wrongHaz: a jump under an overhead one, no jump
 // over a rolling or an (always active) timed one) they end the run with their own kind ----
-for (const [biome, kind] of [['zurich', 'girder'], ['zurich', 'snowball'], ['alps', 'liftrope'], ['caverns', 'stalactite'], ['caverns', 'iceball'], ['oslo', 'mooringline'], ['oslo', 'barrel'], ['tundra', 'icelintel'], ['birch', 'lowbranch'], ['birch', 'rollinglog'], ['vienna', 'pergola'], ['vienna', 'jet'], ['gorge', 'overhang'], ['gorge', 'boulderRoll'], ['barcelona', 'balcony'], ['barcelona', 'irongate'], ['volcanic', 'lavaspurt'], ['volcanic', 'lavabomb']]) {
+for (const [biome, kind] of [['zurich', 'girder'], ['zurich', 'snowball'], ['alps', 'liftrope'], ['caverns', 'stalactite'], ['caverns', 'iceball'], ['oslo', 'mooringline'], ['oslo', 'barrel'], ['tundra', 'icelintel'], ['birch', 'lowbranch'], ['birch', 'rollinglog'], ['vienna', 'pergola'], ['vienna', 'jet'], ['gorge', 'overhang'], ['gorge', 'boulderRoll'], ['barcelona', 'balcony'], ['volcanic', 'lavaspurt'], ['volcanic', 'lavabomb']]) {
   sc(`${biome}: ${kind} handled right is survived, its hint once`, { autopilot: 'safe', startBiome: biome, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
     await startRide(p); const s = await until(p, (q) => q.stats.hazardsPassed >= 3, { label: kind, ms: 60000 });
     const hints = (await p.evaluate(() => window.__mmgToasts)).filter((m) => m.startsWith('hint:')); assert.ok(!s.crashed); assert.deepStrictEqual(s.stats.unfair, []);
@@ -224,10 +223,9 @@ for (const [kind, eff] of UP) {
 // ordered positions (flat shapes, no real art) is served for a scene (debug.obstArt): the hazards take the art's dimensions,
 // draw the art (balls rotating), and fall back to the code drawing when the file is missing ----
 const PH = { girder: '<rect x="60" y="340" width="420" height="60" fill="#2a2440"/><rect x="400" y="400" width="40" height="200" fill="#2a2440"/>', snowball: '<circle cx="1080" cy="470" r="68" fill="#8890b0"/><rect x="1070" y="410" width="20" height="40" fill="#ffffff"/>', 'snow-heap': '<polygon points="1300,600 1450,540 1600,600" fill="#d8dcea"/>',
-  pergola: '<rect x="60" y="356" width="460" height="44" fill="#4a3020"/><rect x="440" y="400" width="30" height="200" fill="#4a3020"/>', basin: '<rect x="1000" y="560" width="160" height="40" fill="#807078"/>', jet: '<polygon points="1360,600 1400,600 1420,430 1340,430" fill="#a8d8f0"/>',
-  'gate-post': '<rect x="1000" y="370" width="50" height="230" fill="#9a6a50"/>', 'gate-leaf': '<rect x="1240" y="448" width="130" height="152" fill="#2a2030"/>' };
+  pergola: '<rect x="60" y="356" width="460" height="44" fill="#4a3020"/><rect x="440" y="400" width="30" height="200" fill="#4a3020"/>', basin: '<rect x="1000" y="560" width="160" height="40" fill="#807078"/>', jet: '<polygon points="1360,600 1400,600 1420,430 1340,430" fill="#a8d8f0"/>' };
 const phSvg = (ids) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1672 600">' + ids.map((id) => `<g id="${id}">${PH[id]}</g>`).join('') + '</svg>';
-for (const [scene, kind, ids, want] of [['zurich', 'girder', ['girder', 'snowball', 'snow-heap'], { span: 140, under: 100 }], ['zurich', 'snowball', ['girder', 'snowball', 'snow-heap'], { r: 34 }], ['vienna', 'jet', ['pergola', 'basin', 'jet'], { hh: 85 }], ['barcelona', 'irongate', ['gate-post', 'gate-leaf'], { hh: 76 }]]) {
+for (const [scene, kind, ids, want] of [['zurich', 'girder', ['girder', 'snowball', 'snow-heap'], { span: 140, under: 100 }], ['zurich', 'snowball', ['girder', 'snowball', 'snow-heap'], { r: 34 }], ['vienna', 'jet', ['pergola', 'basin', 'jet'], { hh: 85 }]]) {
   sc(`obstacle art: a placeholder art/${scene}/obstacles.svg is loaded, ${kind} takes its dimensions and draws it`, { autopilot: 'safe', startBiome: scene, obstArt: [scene], hz2On: true, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
     await startRide(p); await until(p, (q) => q.hz2 && q.hz2.k === kind && q.hz2.d < 600, { label: kind, ms: 40000 }); await p.evaluate(() => { window.GAME_CONFIG.debug.freezeAt = window.__mmgDebug.state().t + 0.05; }); await p.waitForTimeout(300); // (frozen while it is read: a loaded machine does not run past it)
     const info = (await p.evaluate(() => window.__mmgDebug.hz2Info())).find((q) => q.kind === kind); const drawn = await p.evaluate(() => window.__mmgDebug.obstArtDrawn());
@@ -262,10 +260,35 @@ sc('small roller (scripted): braking at any point of the approach still leaves a
   for (const q of r.rows) console.log(`  brake ${q.brakeAt} s before contact: ${q.clearing} clearing jumps, window ${q.window} s`);
   assert.ok(r.rows.length >= 6, 'scanned'); for (const q of r.rows) { assert.ok(q.clearing > 0, 'a clearing jump after braking at ' + q.brakeAt); if (q.brakeAt <= -0.5) assert.ok(q.window >= 0.29, 'a window of ~0.3 s after braking at ' + q.brakeAt + ': ' + q.window); }
 });
+// ---- round 26: a rolling thing is rolling whenever any of it is in view (it starts ROLL.view px ahead of the rider, further
+// than the widest view shows), it is met where the generator planned, it does not break up beside the rider: once passed it
+// is harmless, never ahead of the rider again, comes to rest and is removed far behind, outside the view ----
+const rollWatch = (p, want) => p.evaluate((want) => new Promise((done) => { const D = window.__mmgDebug; const t0 = performance.now(); const seen = new Map(); const out = [];
+  const tick = () => { const s = D.state(); const q = D.rolls(); if (s.screen !== 'ride' || s.crashed) return done({ out, crashed: s.kind || s.screen });
+    for (const o of q.list) { const key = Math.round(o.x0); let m = seen.get(key); if (!m) { m = { k: o.k, first: null, pass: null, rest: null, ahead: 0, goneIn: null }; seen.set(key, m); }
+      const inView = o.x + o.r > q.view[0] && o.x - o.r < q.view[1];
+      if (!m.first && inView && !o.gone) m.first = { rel: o.rel, vx: o.vx, rolled: o.x - o.x0, ahead: o.x - q.rx, zoom: q.zoom };
+      if (m.first && !m.pass && o.passed) m.pass = { off: o.x - o.meet };
+      if (m.pass && !o.gone) { if (o.x > q.rx) m.ahead++; if (m.rest == null && o.vx === 0) m.rest = o.x - o.meet; }
+      if (m.pass && o.gone && m.goneIn == null) { m.goneIn = inView; m.behind = q.rx - o.x; out.push(m); } }
+    if (out.length >= want || performance.now() - t0 > 80000) return done({ out }); requestAnimationFrame(tick); }; tick(); }), want);
+const ROLL_DBG = (biome, kind, pilot) => ({ autopilot: pilot || 'safe', startBiome: biome, seed: 7, calm: 6, hz2All: true, timeScale: 1, patterns: { H: kind, S: 'skip', B: 'cruise', J: 'skip' } });
+const rollAssert = (r, n) => { assert.ok(!r.crashed, 'no crash: ' + r.crashed); assert.ok(r.out.length >= n, 'rollers met and left behind: ' + r.out.length);
+  for (const m of r.out) { console.log(`  ${m.k}: first in view ${Math.round(m.first.ahead)} px ahead (zoom ${m.first.zoom.toFixed(2)}), rolling at ${Math.round(m.first.vx)} px/s after ${Math.round(m.first.rolled)} px; passed ${Math.round(m.pass.off)} px from the planned point; at rest ${Math.round(m.rest)} px past it; removed ${Math.round(m.behind)} px behind`);
+    assert.ok(m.first.rel && m.first.vx > 60 && m.first.rolled > 20, 'rolling when it first comes into view'); assert.ok(Math.abs(m.pass.off) < 120, 'met at the planned point: ' + m.pass.off);
+    assert.strictEqual(m.ahead, 0, 'never ahead of the rider again'); assert.ok(m.rest != null && m.rest < 430, 'comes to rest within the clear stretch: ' + m.rest); assert.strictEqual(m.goneIn, false, 'removed outside the view'); } };
+for (const [vw, vh] of [[390, 844], [1280, 720], [2560, 1080]]) sc(`rollers (${vw}x${vh}): rolling when first in view, met at the planned point, harmless and behind after the pass, removed out of view`, ROLL_DBG('zurich', 'snowball'), async (p) => { await startRide(p); rollAssert(await rollWatch(p, 2), 2); }, { viewport: { width: vw, height: vh }, touch: vw < vh });
+for (const [biome, kind] of [['caverns', 'iceball'], ['oslo', 'barrel'], ['birch', 'rollinglog'], ['gorge', 'boulderRoll'], ['volcanic', 'lavabomb']]) sc(`rollers: ${kind} rolling when first in view, met at the planned point, left behind`, ROLL_DBG(biome, kind), async (p) => { await startRide(p); rollAssert(await rollWatch(p, 2), 2); });
+sc('rollers: a rider who brakes all the way is never caught up by one he has passed', ROLL_DBG('alps', 'snowball', 'crawler'), async (p) => { await startRide(p); rollAssert(await rollWatch(p, 2), 2); });
+sc('rollers: the start distance covers the widest view (21:9 at the widest zoom); the Shield still shatters one', { autopilot: true, startBiome: 'zurich', seed: 7, calm: 6, hz2All: true, upgradeKind: 'shield', upgradeRate: 10, patterns: { H: 'snowball', S: 'terrace', B: 'cruise', J: 'skip' }, timeScale: 2 }, async (p) => {
+  await startRide(p); const q = await p.evaluate(() => window.__mmgDebug.rolls()); const ahead = (1 - 0.16) * (3440 / 1440) * 1000 / 0.5; console.log(`  start distance ${q.roll.view} px, widest view ahead ${Math.round(ahead)} px, removed ${q.roll.behind} px behind`);
+  assert.ok(q.roll.view >= ahead + 100, 'ROLL.view beyond the right edge of a 21:9 view at 0.5 x base'); assert.ok(q.roll.behind >= 0.52 * (3440 / 1440) * 2000 + 100, 'ROLL.behind beyond its left edge');
+  const s = await until(p, (z) => z.stats.smashes >= 1, { label: 'smash', ms: 60000 }); assert.ok(!s.crashed); const l = (await p.evaluate(() => window.__mmgDebug.rolls())).list; assert.ok(l.some((o) => o.smashed && !o.passed), 'a roller shattered on the Shield: ' + JSON.stringify(l.map((o) => [o.smashed, o.passed])));
+});
 // (round 22) the delivered sheets in the tree: every scene that has art/<scene>/obstacles.svg draws both its hazards from it,
 // with the ordered dimensions, and they are handled as with the code drawing
-const HZ2_SC = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony', 'irongate'], volcanic: ['lavaspurt', 'lavabomb'] };
-const ART_WANT = { girder: { span: 140 }, liftrope: { span: 360 }, stalactite: { span: 110 }, mooringline: { span: 380 }, icelintel: { span: 130 }, lowbranch: { span: 180 }, pergola: { span: 160 }, overhang: { span: 150 }, balcony: { span: 160 }, snowball: { r: 34 }, iceball: { r: 33 }, barrel: { r: 31 }, rollinglog: { r: 30 }, boulderRoll: { r: 36 }, lavabomb: { r: 32 }, jet: {}, irongate: {}, lavaspurt: {} };
+const HZ2_SC = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
+const ART_WANT = { girder: { span: 140 }, liftrope: { span: 360 }, stalactite: { span: 110 }, mooringline: { span: 380 }, icelintel: { span: 130 }, lowbranch: { span: 180 }, pergola: { span: 160 }, overhang: { span: 150 }, balcony: { span: 160 }, snowball: { r: 34 }, iceball: { r: 33 }, barrel: { r: 31 }, rollinglog: { r: 30 }, boulderRoll: { r: 36 }, lavabomb: { r: 32 }, jet: {}, lavaspurt: {} };
 for (const scene of Object.keys(HZ2_SC).filter((q) => require('fs').existsSync(require('path').join(__dirname, '..', 'art', q, 'obstacles.svg')))) for (const kind of HZ2_SC[scene]) {
   sc(`obstacle art (delivered): art/${scene}/obstacles.svg draws ${kind} with its ordered dimensions`, { autopilot: 'safe', startBiome: scene, hz2On: true, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
     await startRide(p); await until(p, (q) => q.hz2 && q.hz2.k === kind && q.hz2.d < 600, { label: kind, ms: 40000 }); await p.evaluate(() => { window.GAME_CONFIG.debug.freezeAt = window.__mmgDebug.state().t + 0.05; }); await p.waitForTimeout(300); // (frozen while it is read: a loaded machine does not run past it)
@@ -476,12 +499,18 @@ sc('tricks: autopilot lands flips and grab combos; callouts, chain banking and t
   assert.ok([...callouts].some((c) => /(Back|Front)flip/.test(c)), 'flip callout'); // frontflips are named and scored like backflips
   const s = await st(p); assert.ok(s.stats.banks >= 1 && s.tricks > 0);
 });
-sc('loop: camera pulled back before entry, perfect tap at the apex ring, no crash', { autopilot: true, startBiome: 'caverns', timeScale: 1, seed: 3 }, async (p) => {
-  await startRide(p); let minS = Infinity; let maxS = 0;
+sc('loop: camera pulled back before entry, a tap inside does nothing and queues no jump (round 26), no crash', { autopilot: true, startBiome: 'caverns', timeScale: 1, seed: 3 }, async (p) => {
+  await startRide(p); let minS = Infinity; let maxS = 0; let taps = 0;
   const s0 = await st(p); maxS = s0.camS;
-  const s = await until(p, (q) => { if (q.att === 'loop') minS = Math.min(minS, q.camS); return q.stats.loops >= 1; }, { label: 'loop', ms: 60000 });
-  console.log(`  camera scale normal ${maxS.toFixed(2)} -> in loop ${minS.toFixed(2)}, perfect taps ${s.stats.perfectLoops}, loops built ${s.loopsBuilt}`);
-  assert.ok(minS < maxS * 0.95, 'pulls back further for the loop'); assert.ok((2 * 312 + 120) * minS < 720, 'whole loop in view'); assert.ok(s.stats.perfectLoops >= 1); assert.strictEqual(s.loopsBuilt, 1);
+  // (round 26) taps made inside the loop do nothing: no bonus, and no jump queued for the exit. The run is frozen between
+  // the inputs (game-clock waits), so every tap is made and released inside the loop whatever the machine's speed
+  await gu(p, (q) => q.att === 'loop', { label: 'in the loop', ms: 60000 });
+  for (let i = 0; i < 4; i++) { await gw(p, 0.15); if ((await st(p)).att !== 'loop') break; await p.keyboard.down('Space'); await gw(p, 0.03); await p.keyboard.up('Space'); await gw(p, 0.05); const q = await st(p); if (q.att !== 'loop') break; minS = Math.min(minS, q.camS); taps++; }
+  const s = await gu(p, (q) => { if (q.att === 'loop') minS = Math.min(minS, q.camS); return q.stats.loops >= 1; }, { label: 'loop', ms: 60000 });
+  assert.ok(taps >= 2, 'taps made inside the loop: ' + taps); assert.ok(s.grounded && !s.att, 'out of the loop on the snow, no jump from a tap made inside');
+  await gw(p, 0.2); const s2 = await st(p); assert.ok(s2.grounded, 'no jump queued for the exit (still on the snow 0.2 s later)'); assert.ok(!(await p.evaluate(() => window.__mmgToasts || [])).some((m) => /perfect/i.test(m)), 'no "perfect loop" callout'); console.log(`  ${taps} taps inside the loop: nothing`); await go(p);
+  console.log(`  camera scale normal ${maxS.toFixed(2)} -> in loop ${minS.toFixed(2)}, loops built ${s.loopsBuilt}`);
+  assert.ok(minS < maxS * 0.95, 'pulls back further for the loop'); assert.ok((2 * 312 + 120) * minS < 720, 'whole loop in view'); assert.strictEqual(s.stats.perfectLoops, undefined, 'no perfect-loop count any more'); assert.strictEqual(s.loopsBuilt, 1);
 });
 
 (async () => {

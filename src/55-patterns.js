@@ -486,12 +486,18 @@ World.prototype.pSpan = function (c, kind, wid, arc, gapKind) {
 };
 // a terrace: the slope runs onto a short level platform held by a retaining wall, flush on the uphill side,
 // a wall face and a drop at the downhill end (a little air when leaving). Rideables stand on it in one line.
+// (round 26) wallDrop: the end of a built terrace. The snow comes down an almost upright face right under the edge
+// (WALL_FACE px wide, hidden by the wall's end pier) and then runs out to the same landing point as before. All of it
+// lies inside the 'kick' gap, where there is no ground for the rider, so the ride is as it was; only the picture
+// differs (before, the hillside bulged out 44 px beyond the wall's upright end)
+const WALL_FACE = 8;
+World.prototype.wallDrop = function (ex, y, drop, m) { this.addPt(ex + WALL_FACE, y + drop - (44 - WALL_FACE) * m, m); return this.addPt(ex + 44, y + drop, m); };
 World.prototype.terrace = function (c, style, items, lamps) {
   this.optStart(c, 0.2); this.straight(200, 0.2); this.run(110, 0.0);
   const a = this.last(); let len = 150; for (const it of items) len += it.len + 34; len += 70;
   const b = this.addPt(a.x + len, a.y, 0);
   const drop = 80 + c.rng() * 50; const ex = b.x;
-  this.addPt(ex + 44, b.y + drop, 0.55);
+  this.wallDrop(ex, b.y, drop, 0.55);
   this.gaps.push({ x0: ex, x1: ex + 44, lipY: b.y, landY: b.y + drop, kind: 'kick', depth: 900 });
   this.decor.push({ kind: 'terrace', style, x: a.x, x1: ex, y: a.y, drop, seed: c.rng() });
   let x = a.x + 150; const paths = [];
@@ -621,7 +627,7 @@ World.prototype.pBenchHop = function (c) {
   const sp = clamp(this.lipSpeed(a.x) * 0.97, c.vLow * 1.05, c.v * 0.92); const D = hopDist(sp, 0); const g = ++this.groupId; const xs = [];
   let x = a.x + 160; for (let i = 0; i < n; i++) { xs.push(x); x += len + Math.max(240, D - len * 0.42); }
   const ex = xs[n - 1] + len + 150; const b = this.addPt(ex, a.y, 0);
-  const drop = 80 + c.rng() * 50; this.addPt(ex + 44, b.y + drop, 0.55);
+  const drop = 80 + c.rng() * 50; this.wallDrop(ex, b.y, drop, 0.55);
   this.gaps.push({ x0: ex, x1: ex + 44, lipY: b.y, landY: b.y + drop, kind: 'kick', depth: 900 });
   this.decor.push({ kind: 'terrace', style: 'stone', x: a.x, x1: ex, y: a.y, drop, seed: c.rng() });
   xs.forEach((xa, i) => { const p = this.hopRail(xa, xa + len, lift, 'bench', { g, i, n, id: 'benchHop', name: hard ? 'Pro bench hop' : 'Bench hop', hard }); this.heartsOnPath(p, 56, 34);
@@ -738,7 +744,7 @@ World.prototype.pHopRow = function (c, theme) {
   const sp = clamp(this.lipSpeed(a.x) * 0.97, c.vLow * 1.05, c.v * 0.92); const units = []; let x = a.x + 200; let prev = 0;
   for (let i = 0; i < n; i++) { const lift = lifts[i % lifts.length]; if (i > 0) x += Math.max(200, hopDist(sp, prev - lift) - len0 * 0.45); units.push({ x, lift }); x += len0; prev = lift; }
   const ex = x + 220; this.addPt(ex, a.y, 0);
-  if (theme === 'snake') { const drop = 70 + c.rng() * 40; this.addPt(ex + 44, a.y + drop, 0.5); this.gaps.push({ x0: ex, x1: ex + 44, lipY: a.y, landY: a.y + drop, kind: 'kick', depth: 900 }); this.decor.push({ kind: 'terrace', style: 'mosaic', x: a.x, x1: ex, y: a.y, drop, seed: c.rng() }); }
+  if (theme === 'snake') { const drop = 70 + c.rng() * 40; this.wallDrop(ex, a.y, drop, 0.5); this.gaps.push({ x0: ex, x1: ex + 44, lipY: a.y, landY: a.y + drop, kind: 'kick', depth: 900 }); this.decor.push({ kind: 'terrace', style: 'mosaic', x: a.x, x1: ex, y: a.y, drop, seed: c.rng() }); }
   else this.decor.push({ kind: 'basaltFloor', x: a.x, x1: ex, y: a.y, seed: c.rng() });
   units.forEach((u, i) => { const q = this.hopRail(u.x, u.x + len0, u.lift, theme === 'snake' ? 'mosaic' : 'column', { g, i, n, id, name: name.charAt(0).toUpperCase() + name.slice(1), hard }, theme === 'snake' ? null : { preTerrain: true, seed: c.rng() }); this.heartsOnPath(q, 52, 34);
     if (i < n - 1) this.ballisticHearts(u.x + len0, a.y - u.lift, sp, -PHYS.jumpV * jumpScale(sp), 5, 0.11); });
@@ -779,7 +785,7 @@ World.prototype.pLoop = function (c) {
   for (let x = loopEnd + 7; x <= loopEnd + 70; x += 7) pts.push({ x, y: ye });
   const path = new Path('loop', 'loop', pts, { R, N: 1, xe, ye, drift, entryX: xe - 70 });
   const sTop = path.cum[Math.round(10 + steps / 2)];
-  path.ringS0 = sTop - R * 0.7; path.ringS1 = sTop + R * 0.3; path.topS = sTop;
+  path.topS = sTop; // (round 26: the tap ring at the top is gone; the top is still known for the camera shots)
   this.paths.push(path); this.loopsBuilt++;
   const gid = ++this.groupId; for (let k = 1; k < 14; k++) this.hearts.push({ kind: 'path', p: path, s: path.cum[10] + (path.len - path.cum[10] * 2) * k / 14, off: 36, g: gid, taken: false, x: 0 });
   this.heartLine(xe - 700, 8, 80, 30);
@@ -912,7 +918,7 @@ const PATTERNS = {
       CH('chain', 0.55, [BH[0], BH[1], BH[0]])],
     L: linesFor(BH, ['stream', { w0: 220, w1: 290, depth: 160 }], [CH('deckLine', 0.2, [RO, T('birch')])], [T('birch'), LOG_RAMPS]),
     B: [B_BOOST, B_CHUTE, B_PITCH],
-    S: [{ id: 'logBridge', diff: 0, f: (w, c) => w.pSpan(c, 'log', 380 + c.rng() * 160, 6, 'stream') }, { id: 'logRamps', diff: 0, f: LOG_RAMPS, chal: true }, { id: 'walkway', diff: 0, f: STRUCT('walkway'), chal: true }, { id: 'firTops', diff: 0, f: (w, c) => w.pBounce(c, 'firtop'), chal: true },
+    S: [{ id: 'logBridge', diff: 0, f: (w, c) => w.pSpan(c, 'log', 380 + c.rng() * 160, 6, 'stream') }, { id: 'logRamps', diff: 0, f: LOG_RAMPS, chal: true }, { id: 'walkway', diff: 0, f: STRUCT('walkway'), chal: true },
       { id: 'logDeck', diff: 0, f: T('birch') }]
   },
   vienna: {
@@ -963,7 +969,7 @@ for (const id in PATTERNS) { PATTERNS[id].A = bigFor(id); PATTERNS[id].CS = PATT
 // the scene's challenge for this visit: any of its challenges but the one it showed last time (round 18), evenly
 // (structures that leave the slope count twice: the user likes them, and the other challenges also come up inside lines)
 World.prototype.pickChal = function (lib) { const last = this.chalBy[this.cur.id]; const L = lib.CS.filter((q) => q.id !== last); const pool = L.length ? L : lib.CS; const wt = (q) => (q.id === 'megaRamp' || q.id === 'skiHill' ? (metresAt(this.last().x) < 2500 ? 0.01 : 6) : STRUCT_IDS.has(q.id) ? 2 : 1); /* (round 23: the big jumps in most Alps / Oslo visits, not in the first minute) */ /* (round 22: the huge ramp in most Alps visits) */ let r = this.rng() * pool.reduce((a, q) => a + wt(q), 0); let q = pool[pool.length - 1]; for (const p of pool) { r -= wt(p); if (r <= 0) { q = p; break; } } this.chalBy[this.cur.id] = q.id; return q; };
-const STRUCT_IDS = new Set(['skiHill', 'iceTube', 'iceBridge', 'firTops', 'wallRide', 'awnings', 'megaRamp', 'chairlift', 'rooftops', 'iceArch', 'skiJump', 'icebound', 'walkway', 'glasshouse', 'trestle', 'aqueduct', 'pipeline']);
+const STRUCT_IDS = new Set(['skiHill', 'iceTube', 'iceBridge', 'wallRide', 'awnings', 'megaRamp', 'chairlift', 'rooftops', 'iceArch', 'skiJump', 'icebound', 'walkway', 'glasshouse', 'trestle', 'aqueduct', 'pipeline']);
 
 /* ---------------- biome transitions ---------------- */
 World.prototype.transition = function () {
@@ -1023,7 +1029,7 @@ World.prototype.decorate = function (x0, x1, id, dens, con) {
     }
     const clearR = kind === 'lamp' ? 320 : kind === 'marker' || kind === 'cairn' || kind === 'urn' || kind === 'bush' || kind === 'stones' ? 500 : con ? 160 : 200; // all standing decor keeps clear of trip hazards
     const nearHaz = clearR > 0 && this.obs.some((o) => Math.abs(o.x - x) < clearR);
-    if (!nearHaz && this.decorClear(x, kind) && !this.overs.some((o) => x > o.x0 - 40 && x < o.x1 + 40)) { const d = { x, kind, h: 0.75 + r() * 0.6, seed: r() }; if (con || x < x1 - (DECOR_HALF[kind] || 30) - 90) this.decor.push(d); } // (round 18) clear of the pattern's end: the next pattern may start a rideable right there (same random draws either way)
+    if (!nearHaz && this.decorClear(x, kind) && !this.overs.some((o) => x > o.x0 - 40 && x < o.x1 + 40)) { const d = { x, kind, h: 0.75 + r() * 0.6, seed: r() }; if ((con || x < x1 - (DECOR_HALF[kind] || 30) - 90) && kind !== 'topiaryTall') this.decor.push(d); } // (round 26) Vienna's tall topiary cones are not placed along the track any more (the same shape as the topiary obstacle; the backdrop has its own cones): the random draws stay the same // (round 18) clear of the pattern's end: the next pattern may start a rideable right there (same random draws either way)
     x += (kind === 'lamp' ? gapX * 2.2 : gapX) / dens;
   }
 };

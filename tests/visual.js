@@ -22,7 +22,7 @@ const RIDER_PX = 70;
       if (!a.fgLayers) bad.push(biome + ': no foreground layer');
       if (a.overheads) bad.push(biome + ': hazards hanging in the air: ' + a.overheads);
       if (/\.svg$/.test(a.props.bollard || '')) bad.push('the slab-like bollard SVG is in use');
-      for (const d of a.decor) { n.decor++; const ok = d.kind === 'lamp' ? d.sink > 0 && d.sink <= 10 && d.scale === 1 : d.sink > 0 && d.sink <= 12 && d.scale < 1; /* round 13, the user: trees and props stood too low; only the foot is in the snow */ if (!ok || d.inGap) bad.push(biome + ' decor ' + JSON.stringify(d)); }
+      for (const d of a.decor) { n.decor++; const ok = d.sink > 0 && d.sink <= 12 && d.scale < 1 && d.haze >= 0.3; /* round 13, the user: trees and props stood too low; only the foot is in the snow. Round 26: every harmless standing piece (lamps too) is on the back plane: before the terrain, smaller, hazed */ if (!ok || d.inGap) bad.push(biome + ' decor ' + JSON.stringify(d)); }
       for (const r of a.rails) { n.rails++; if (r.maxSlope > 0.03) bad.push(biome + ' furniture on a slope ' + JSON.stringify(r)); }
       for (const o of a.manmade) { n.man++; if (o.maxSlope > 0.03) bad.push(biome + ' man-made hazard on a slope ' + JSON.stringify(o)); }
       for (const o of a.natural) { n.nat++; if (!(o.sink > 0 && o.drawnBeforeTerrain)) bad.push(biome + ' natural hazard not seated ' + JSON.stringify(o)); }
@@ -81,5 +81,20 @@ const RIDER_PX = 70;
   }
   assert.deepStrictEqual(bad2, []);
   console.log('ok below every drop the hillside is one unbroken fill');
+  // (round 26, part F) the posts of the big jumps' banner gates, flags, masts and distance boards, and the gate markers of
+  // the slalom / aurora gates: every foot is at or under the snow line at its own x (they are drawn before the terrain, so
+  // the snow edge covers the foot; no post stands in the air beside the lip or hangs over a drop). Read while they are in view
+  { const seen = {}; const badPost = [];
+    for (const [biome, pat, sd] of [['alps', 'megaRamp', 3000], ['oslo', 'skiHill', 3000], ['alps', 'slalomGates', 0], ['tundra', 'auroraGates', 0]]) {
+      const { page: pg, ctx: cx, errors: er } = await openGame(b, 8530, { debug: { autopilot: 'safe', startBiome: biome, seed: 2, startDist: sd, timeScale: 2, patterns: { S: pat, H: 'skip', B: 'cruise', J: 'skip' } } });
+      await startRide(pg); const got = new Map();
+      for (let i = 0; i < 60 && got.size < 40; i++) { await pg.waitForTimeout(250); const ps = await pg.evaluate(() => { const D = window.__mmgDebug; return { W: innerWidth, H: innerHeight, posts: D.posts() }; });
+        for (const q of ps.posts) { if (q.sx < 0 || q.sx > ps.W || q.sGy < 0 || q.sGy > ps.H) continue; /* in view */ got.set(q.kind + '@' + q.x, q); if (!(q.foot >= q.gy - 0.5) || !(q.sFoot >= q.sGy - 0.5) || !(q.top < q.gy - 20)) badPost.push(`${biome} ${pat}: ${JSON.stringify(q)}`); } }
+      for (const q of got.values()) { const k = q.kind.replace(/^.*:/, ''); seen[biome + ' ' + k] = (seen[biome + ' ' + k] || 0) + 1; }
+      if (!got.size) badPost.push(`${biome} ${pat}: no post came into view`); if (er.length) badPost.push(`${biome} ${pat} console: ${er[0]}`);
+      await cx.close(); }
+    console.log('posts seen in view: ' + Object.entries(seen).map(([k, v]) => `${k} ${v}`).join(', '));
+    assert.deepStrictEqual([...new Set(badPost)].slice(0, 10), []);
+    console.log('ok every banner-gate post, flag, mast, board and gate marker has its foot at or under the snow line at its own x'); }
   await b.close(); srv.close();
 })().catch((e) => { console.error('FAIL', e.message); process.exit(1); });

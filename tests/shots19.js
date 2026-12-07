@@ -7,10 +7,10 @@ const { chromium } = require('playwright'); const fs = require('fs'); const path
 const { start, openGame, startRide, build, SHOTS } = require('./lib');
 const SIZES = ['1280x720', '390x844'];
 const ART = [['zurich', 'rooftops'], ['tundra', 'icebound'], ['vienna', 'glasshouse']];
-const PIECES = [['barcelona', 'awnings'], ['birch', 'firTops'], ['gorge', 'wallRide'], ['tundra', 'iceBridge'], ['caverns', 'iceTube']];
+const PIECES = [['barcelona', 'awnings'], ['gorge', 'wallRide'], ['tundra', 'iceBridge'], ['caverns', 'iceTube']];
 const AT = { entry: 's.stF > 0.03 && s.stF < 0.12', mid: 's.stF > 0.45 && s.stF < 0.6', exit: 's.stF > 0.985 && s.stF < 1.15' };
 const RAMP = { inrun: 's.ramp != null && s.ramp > -900 && s.ramp < -500 && s.grounded', lip: '!s.grounded && s.airT > 0.05 && s.airT < 0.15 && s.ramp != null', apex: '!s.grounded && s.airT > 0.9 && s.airT < 1.0', landing: '!s.grounded && s.airT > 1.7' };
-const HZ = { girder: 'zurich', snowball: 'alps', liftrope: 'alps', stalactite: 'caverns', iceball: 'caverns', mooringline: 'oslo', barrel: 'oslo', icelintel: 'tundra', lowbranch: 'birch', rollinglog: 'birch', pergola: 'vienna', jet: 'vienna', overhang: 'gorge', boulderRoll: 'gorge', balcony: 'barcelona', irongate: 'barcelona', lavaspurt: 'volcanic', lavabomb: 'volcanic' };
+const HZ = { girder: 'zurich', snowball: 'alps', liftrope: 'alps', stalactite: 'caverns', iceball: 'caverns', mooringline: 'oslo', barrel: 'oslo', icelintel: 'tundra', lowbranch: 'birch', rollinglog: 'birch', pergola: 'vienna', jet: 'vienna', overhang: 'gorge', boulderRoll: 'gorge', balcony: 'barcelona', lavaspurt: 'volcanic', lavabomb: 'volcanic' };
 const ROLL = ['snowball', 'iceball', 'barrel', 'rollinglog', 'boulderRoll', 'lavabomb'];
 const PLAN = [];
 for (const [b, id] of ART.concat(PIECES)) for (const hard of [false, true]) for (const [at, when] of Object.entries(AT)) PLAN.push({ name: `${b}-${id}-${hard ? 'pro' : 'easy'}-${at}`, debug: { startBiome: b, patterns: { S: id, H: 'skip', B: 'cruise' }, hard }, when, meta: true });

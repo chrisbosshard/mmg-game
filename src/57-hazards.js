@@ -2,10 +2,13 @@
  * Round 19: run-ending hazards of new families, introduced over a run.
  *   over   something low overhead (a girder, a branch, a rope, an icicle): riding under it is safe, a jump under it ends
  *          the run; the answer is not to jump (or to jump well before or after it).
- *   roll   something that rolls down the slope ahead (a snowball, a log, a barrel, a boulder, a lava bomb): it sits on its
- *          pile, wobbles for 0.8 s, then rolls at ~40 % of the rider's speed; jump it like an obstacle (its motion only
- *          makes the window longer).
- *   timed  something that is dangerous on a rhythm (a fountain jet, a swinging gate, a lava spurt): 0.8 s of tell (bubbling,
+ *   roll   something that rolls down the slope ahead (a snowball, a log, a barrel, a boulder, a lava bomb). (Round 26) it
+ *          is already rolling when it first comes into view, on any screen: it starts while the rider is still ROLL.view
+ *          px away (beyond the right edge of the widest view), and rolls at about a third of the rider's speed, steered
+ *          so that the two meet exactly at the place the generator planned (o.meet). Jump it like an obstacle (its
+ *          motion only makes the window longer). Once the rider is past, it is harmless, slows to rest in the snow, falls
+ *          behind and is removed far off screen. No heap, no wobble.
+ *   timed  something that is dangerous on a rhythm (a fountain jet, a lava spurt; round 26: the swinging gate is gone): 0.8 s of tell (bubbling,
  *          creaking, glowing) before each active phase; a plain jump always clears it, riding over it is safe while it rests.
  * Each scene has two kinds from two families. Nothing in the first minute (3000 m); then the families unlock one at a time by
  * distance (overhead, rolling, timed), the first two meetings of a kind come alone on a calm stretch in its easiest form,
@@ -23,28 +26,27 @@ const HZ2 = {
   pergola: { fam: 'over', name: 'pergola beam', hint: 'Pergola: stay down, don’t jump.', shield: 'shatter', bw: 170, th: 22, look: 'pergola' },
   overhang: { fam: 'over', name: 'rock overhang', hint: 'Rock overhang: stay down, don’t jump.', shield: 'shatter', bw: 160, th: 40, look: 'overhang' },
   balcony: { fam: 'over', name: 'balcony', hint: 'Low balcony: stay down, don’t jump.', shield: 'deflect', bw: 170, th: 30, look: 'balcony' },
-  snowball: { fam: 'roll', name: 'snowball', hint: 'Snowball: it rolls down at you. Jump it.', shield: 'shatter', r: 34, look: 'snowball' },
-  iceball: { fam: 'roll', name: 'ice ball', hint: 'Ice ball: it rolls down at you. Jump it.', shield: 'shatter', r: 33, look: 'iceball' },
-  barrel: { fam: 'roll', name: 'barrel', hint: 'Barrel: it rolls down the quay. Jump it.', shield: 'shatter', r: 31, look: 'barrel' },
-  rollinglog: { fam: 'roll', name: 'rolling log', hint: 'Rolling log: it comes down the slope. Jump it.', shield: 'shatter', r: 30, look: 'log' },
-  boulderRoll: { fam: 'roll', name: 'rolling boulder', hint: 'Rolling boulder: it comes down the slope. Jump it.', shield: 'shatter', r: 36, look: 'boulder' },
-  lavabomb: { fam: 'roll', name: 'lava bomb', hint: 'Lava bomb: it rolls down glowing. Jump it.', shield: 'shatter', r: 32, look: 'lavabomb' },
+  snowball: { fam: 'roll', name: 'snowball', hint: 'A snowball is rolling down ahead of you. Jump it.', shield: 'shatter', r: 34, look: 'snowball' },
+  iceball: { fam: 'roll', name: 'ice ball', hint: 'An ice ball is rolling down ahead of you. Jump it.', shield: 'shatter', r: 33, look: 'iceball' },
+  barrel: { fam: 'roll', name: 'barrel', hint: 'A barrel is rolling down ahead of you. Jump it.', shield: 'shatter', r: 31, look: 'barrel' },
+  rollinglog: { fam: 'roll', name: 'rolling log', hint: 'A log is rolling down ahead of you. Jump it.', shield: 'shatter', r: 30, look: 'log' },
+  boulderRoll: { fam: 'roll', name: 'rolling boulder', hint: 'A boulder is rolling down ahead of you. Jump it.', shield: 'shatter', r: 36, look: 'boulder' },
+  lavabomb: { fam: 'roll', name: 'lava bomb', hint: 'A lava bomb is rolling down ahead of you. Jump it.', shield: 'shatter', r: 32, look: 'lavabomb' },
   jet: { fam: 'timed', name: 'fountain jet', hint: 'Fountain jet: it shoots up on a beat. Brake and wait for it to rest, or jump it.', shield: 'deflect', ww: 40, hh: 78, look: 'jet' },
-  irongate: { fam: 'timed', name: 'iron gate', hint: 'Swinging gate: it closes on a beat. Brake and wait for it to open, or jump it.', shield: 'deflect', ww: 36, hh: 76, look: 'gate' },
   lavaspurt: { fam: 'timed', name: 'lava spurt', hint: 'Lava spurt: the crack glows, then spurts. Brake and wait for it to rest, or jump it.', shield: 'deflect', ww: 40, hh: 80, look: 'spurt' }
 };
 // (round 21) the obstacle artwork ordered per scene (art/obstacles-prompts.md): one file art/<scene>/obstacles.svg, viewBox
 // 0 0 1672 600, 2 units per world px, y = 600 the snow line. Overhead pieces: a level underside at y = 400 (100 px over the
 // snow) over the gap [g0, g1], the support on the right; ropes between two posts at [p0, p1], fixed at y = 290, lowest at
-// y = 370; a rolling thing: an exactly circular ball group and a heap group; timed things: a base and an active column, or
-// a gate post and a gate leaf. While a scene has the file (OBST_FILES, written by the build; debug.obstArt adds scenes for
+// y = 370; a rolling thing: an exactly circular ball group (its heap group is no longer used: round 26); timed things: a base and an active column, or
+// (a gate post and a gate leaf in Barcelona's file are no longer used: round 26). While a scene has the file (OBST_FILES, written by the build; debug.obstArt adds scenes for
 // tests), its hazards take the art's dimensions and draw the art as their core; until a group has loaded, or without the
 // file, the code drawing stands in.
 const OBST_ART = {
   girder: { g: 'girder', gap: [100, 380], mirror: true, level: true, shaft: 520 }, liftrope: { g: 'lift-rope', rope: [80, 800] }, stalactite: { g: 'icicles', gap: [80, 300] }, mooringline: { g: 'mooring-line', rope: [80, 840] },
   icelintel: { g: 'ice-arch', gap: [100, 360], mirror: true }, lowbranch: { g: 'low-branch', gap: [100, 460] }, pergola: { g: 'pergola', gap: [100, 420], mirror: true, level: true, shaft: 500 }, overhang: { g: 'overhang', gap: [100, 400] }, balcony: { g: 'balcony', gap: [100, 420], level: true, shaft: 520, house: true },
-  snowball: { g: 'snowball', heap: 'snow-heap', d: 136 }, iceball: { g: 'ice-ball', heap: 'ice-heap', d: 132 }, barrel: { g: 'barrel', heap: 'cradle', d: 124 }, rollinglog: { g: 'log', heap: 'log-pile', d: 120 }, boulderRoll: { g: 'boulder', heap: 'scree', d: 144 }, lavabomb: { g: 'lava-bomb', heap: 'rock-heap', d: 128 },
-  jet: { base: 'basin', col: 'jet', top: 430, foot: 40 }, irongate: { post: 'gate-post', leaf: 'gate-leaf', leafW: 130, leafTop: 448 }, lavaspurt: { base: 'crack', col: 'spurt', top: 430, foot: 40 }
+  snowball: { g: 'snowball', d: 136 }, iceball: { g: 'ice-ball', d: 132 }, barrel: { g: 'barrel', d: 124 }, rollinglog: { g: 'log', d: 120 }, boulderRoll: { g: 'boulder', d: 144 }, lavabomb: { g: 'lava-bomb', d: 128 },
+  jet: { base: 'basin', col: 'jet', top: 430, foot: 40 }, lavaspurt: { base: 'crack', col: 'spurt', top: 430, foot: 40 }
 };
 const obstOn = (scene) => !!scene && (OBST_FILES.includes(scene) || (Array.isArray(DBG.obstArt) && DBG.obstArt.includes(scene)));
 const obstSrc = (scene, g) => 'art/' + scene + '/obstacles.svg#' + g;
@@ -53,14 +55,19 @@ function HZ2_SCENE_KINDS(sc) { return (HZ2_SCENE[sc] || []); }
 function hz2Def(kind, scene) {
   const d = HZ2[kind]; const A = OBST_ART[kind]; if (!A || !obstOn(scene)) return d; const o = Object.assign({}, d, { art: true });
   if (A.gap) o.bw = (A.gap[1] - A.gap[0]) / 2; if (A.rope) { o.len = (A.rope[1] - A.rope[0]) / 2; o.ropeMid = (600 - 370) / 2; o.ropeEnd = (600 - 290) / 2; }
-  if (A.d) o.r = A.d / 4; if (A.col) o.hh = (600 - A.top) / 2; if (A.leaf) { o.hh = (600 - A.leafTop) / 2; o.ww = Math.round(A.leafW / 2 * 0.62); }
+  if (A.d) o.r = A.d / 4; if (A.col) o.hh = (600 - A.top) / 2;
   return o;
 }
-const HZ2_SCENE = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony', 'irongate'], volcanic: ['lavaspurt', 'lavabomb'] };
-for (const sc of Object.keys(BIOME)) if (obstOn(sc)) for (const k of HZ2_SCENE_KINDS(sc)) { const A = OBST_ART[k]; for (const g of [A.g, A.heap, A.base, A.col, A.post, A.leaf]) if (g && BIOME[sc].props) BIOME[sc].props['obs:' + g] = obstSrc(sc, g); }
+const HZ2_SCENE = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
+for (const sc of Object.keys(BIOME)) if (obstOn(sc)) for (const k of HZ2_SCENE_KINDS(sc)) { const A = OBST_ART[k]; for (const g of [A.g, A.base, A.col]) if (g && BIOME[sc].props) BIOME[sc].props['obs:' + g] = obstSrc(sc, g); }
 const HZ2_UNLOCK = { over: 3000, roll: 3900, timed: 4800 }; const HZ2_PAIRS = 6500; // metres (a newcomer reaches ~3 km at 1:00, a skilled rider at ~0:55; then ~1:15, ~1:35, ~2:10) (round 19: from 2100 so the first minute stays as it was)
 const OVER_H = 100; // an overhead piece's underside stands this high over the snow (a riding rider's head is at ~62)
-const ROLL = { k: 0.4, kEasy: 0.32, D: 1.25, tell: 0.8 }; const TIMED = { period: 2.4, on: 0.9, tell: 0.8 };
+// (round 26) ROLL.view: how far ahead of the rider a rolling thing starts to roll. The widest view in use: a 21:9 screen at
+// the widest zoom (0.5 x base: 2000 world px high, 4780 wide), the rider no further left than 16 % of the width (CAM.airMin)
+// -> at most ~4010 px of slope ahead of the rider are in view; 4200 leaves a margin. Fixed: the same on every screen, so
+// the generator, the bots and the fairness monitor see one world. ROLL.behind: how far behind the rider it is removed
+// (the same view shows at most ~2500 px behind the rider, with a chasing giant's wider band)
+const ROLL = { k: 0.4, kEasy: 0.32, D: 1.25, view: 4200, behind: 2700 }; const TIMED = { period: 2.4, on: 0.9, tell: 0.8 };
 const hz2Unlocked = (kind, x) => !!DBG.hz2All || metresAt(x) >= HZ2_UNLOCK[HZ2[kind].fam];
 World.prototype.hz2Seen = function (kind) { return (this.hz2Count || (this.hz2Count = {}))[kind] || 0; };
 // the scene's new kinds available here, the least-met first (a kind's first two meetings come alone, easy, with calm around)
@@ -89,9 +96,15 @@ World.prototype.hz2Over = function (c, kind, def, easy) {
   return o;
 };
 World.prototype.hz2Roll = function (c, kind, def, easy) {
-  const k = easy ? ROLL.kEasy : ROLL.k + 0.12 * c.e; const D = c.vr * ROLL.D; /* (faster in the overdrive) */ const meetOff = k / (1 - k) * D; // released when the rider is D away; it meets him ~meetOff further on
+  // the stretch is laid out as before (the meeting point and what follows it are where they were): a clear slope of
+  // D + meetOff. (Round 26) the thing starts at its upper end (x0 - D, where the rider used to be when it was let go)
+  // and rolls the whole of it, set off when the rider is still ROLL.view px before that start; its speed is the share
+  // k of the rider's that brings both to the meeting point together (hz2Step keeps to that share as the rider's speed
+  // changes, so the meeting zone registered here stays exact however the rider rides the approach)
+  const k0 = easy ? ROLL.kEasy : ROLL.k + 0.12 * c.e; const D = c.vr * ROLL.D; /* (a longer stretch, so a faster ball, in the overdrive) */ const meetOff = k0 / (1 - k0) * D;
   const x0 = this.forcedX(c, D + 200); this.runTo(x0 - D - 100, this.flatter(0.22)); this.runTo(x0 + meetOff + c.v * 0.9, this.flatter(0.24));
-  const meet = x0 + meetOff; const o = { fam: 'roll', kind, x0, x: x0, meet, r: def.r, D, k, look: def.look, seed: c.rng(), easy, rel: false, smashed: false, scene: this.cur.id, art: !!def.art };
+  const meet = x0 + meetOff; const xs = x0 - D; const k = (meet - xs) / (ROLL.view + meet - xs);
+  const o = { fam: 'roll', kind, x0: xs, x: xs, meet, r: def.r, D: ROLL.view, k, look: def.look, seed: c.rng(), easy, rel: false, passed: false, vx: 0, vb: 0, smashed: false, scene: this.cur.id, art: !!def.art };
   this.haz2.push(o); o.hz = this.hazard({ type: 'obs', x: meet - def.r, x1: meet + def.r, h: def.r * 2, act: 'full', ref: o, roll: o });
   this.heartArc(meet - 160, meet + 190, 5, 70 + def.r * 2, 40);
   this.clearUntil = Math.max(this.clearUntil, this.jumpLand(c, meet - def.r - c.v * 0.33, 0.2) + c.v * (0.25 + ZONE_SPARE), meet + c.v * 0.5); this.runTo(this.clearUntil, this.flatter(0.22));
@@ -108,7 +121,7 @@ World.prototype.hz2Timed = function (c, kind, def, easy) {
 // pairs (from ~2:20): a ground hazard then an overhead one (jump, then stay down), or an overhead one then a timed or rolling one
 World.prototype.hz2Pair = function (c) {
   const ks = (HZ2_SCENE[this.cur.id] || []).filter((k) => hz2Unlocked(k, this.last().x) && this.hz2Seen(k) >= 2); /* (giants never come in a pair) */ const over = ks.find((k) => HZ2[k].fam === 'over'); const other = ks.find((k) => HZ2[k].fam !== 'over');
-  if (over && (!other || c.rng() < 0.5)) { const pk = PAIR_KIND[this.cur.id]; if (pk) this.pObstacles(c, pk, 1, 70, 76, 58, 70); else if (other) this.pHz2(c, other); this.pHz2(c, over); return true; }
+  if (over && (!other || c.rng() < 0.5)) { const pk = PAIR_KIND[this.cur.id]; if (pk) this.pObstacles(c, pk, 1, 70, 76, 58, 70); else if (other) this.pHz2(c, other); else if (this.cur.id === 'barcelona') this.pObstacles(c, 'planter', 1, 60, 64, 62, 76); /* (round 26: the gate is gone; a planter, then the balcony) */ this.pHz2(c, over); return true; }
   if (over && other) { this.pHz2(c, over); this.pHz2(c, other); return true; }
   return false;
 };
@@ -123,14 +136,28 @@ World.prototype.hz2Slot = function (c, type, inLine) {
 
 /* ---------------- runtime ---------------- */
 function hz2Phase(o) { if (DBG.hz2On) return { on: true, tell: false, f: 0.5 }; /* (debug) always active */ const ph = ((run ? run.t : 0) + o.phase) % o.period; return { on: ph < o.on, tell: ph > o.period - TIMED.tell, f: ph < o.on ? ph / o.on : ph > o.period - TIMED.tell ? (ph - (o.period - TIMED.tell)) / TIMED.tell : 0 }; }
-// the rolling ones move: on its pile until the rider is D away (wobbling for the 0.8 s before), then down the slope at k x his speed
+// the rolling ones move. (Round 26) set off when the rider is ROLL.view px before its start (out of sight on any screen);
+// from then on its horizontal speed is the rider's times (its way to the meeting point / the rider's way to it), followed
+// smoothly: both arrive there together whatever the rider does on the approach (racing, braking, jumping something
+// else). Close to the meeting it keeps its speed. Once the rider is past it: harmless (hz2Hit), it slows to rest within a
+// few hundred px (never beyond the clear stretch after the meeting point, never catching a braking rider up) and is
+// removed when it is ROLL.behind px behind the rider, far outside any view
 function hz2Step(r, w, dt) {
   for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; if (o.giant) { giantStep(r, w, o, dt); continue; } if (o.fam !== 'roll' || o.smashed) continue;
-    if (!o.rel && o.x0 - r.x < o.D) { o.rel = true; o.vb = Math.max(160, (r.att ? r.att.v : r.grounded ? r.s : r.vx) * o.k); }
-    if (o.rel) { o.x += o.vb * dt * Math.cos(Math.atan(w.slope(o.x))); o.rot = (o.rot || 0) + o.vb * dt / o.r;
-      // (round 19) once the rider is past it, or it has rolled well past where it was meant to meet him, it breaks up in the
-      // snow: it never rolls on into a later stretch where nothing warns of it
-      if (r.x - o.x > 120 || o.x > o.meet + 600) { o.smashed = true; o.gone = true; if (!demo) for (let j = 0; j < 10; j++) spawn(o.x, w.ry(o.x) - o.r, (Math.random() - 0.5) * 260, -Math.random() * 200, 0.6, 2 + Math.random() * 3, 'snow'); } } }
+    if (!o.rel && o.x0 - r.x < o.D) { o.rel = true; o.vx = 0; }
+    if (!o.rel) continue;
+    const vr = Math.max(120, r.att ? r.att.v : r.grounded ? r.s : r.vx);
+    if (!o.passed) {
+      const dr = o.meet - r.x; const db = o.meet - o.x;
+      if (!r.crashed && dr > Math.max(260, vr * 0.3) && db > 20) { const want = vr * db / dr; o.vx = o.vx > 0 ? o.vx + (want - o.vx) * Math.min(1, dt * 5) : want; }
+      else if (!(o.vx > 0)) o.vx = vr * o.k;
+      o.vx = Math.max(o.vx, 90);
+      if (!r.crashed && r.x > o.x + o.r + 30) o.passed = true;
+    } else {
+      o.vx *= Math.exp(-dt * 1.3); if (o.vx < 16 || o.x > o.meet + 420) o.vx = 0; // it runs out in the snow
+      if (r.x - o.x > ROLL.behind) { o.smashed = true; o.gone = true; continue; }
+    }
+    const m = w.slope(o.x); o.x += o.vx * dt; o.vb = o.vx * Math.sqrt(1 + m * m); o.rot = (o.rot || 0) + o.vb * dt / o.r; }
 }
 function hz2Hit(r, w, shield) {
   const hx = r.x + Math.sin(r.ang) * 58; const hy = r.y - Math.cos(r.ang) * 58; const bx = r.x + Math.sin(r.ang) * 26; const by = r.y - Math.cos(r.ang) * 26;
@@ -138,7 +165,7 @@ function hz2Hit(r, w, shield) {
     const o = w.haz2[i]; if (o.smashed) continue; let hit = false;
     if (o.giant) { if (giantHitTest(r, w, o)) { crash(r, o.kind); return true; } continue; } // (round 22) a giant roller: the Shield does not stop it
     if (o.fam === 'over') { if (hx < o.x0 || hx > o.x1 || r.att) continue; const u = o.under(hx); hit = hy < u && hy > u - (o.rope ? 400 : o.th + 140); } // the head above the underside: through it
-    else if (o.fam === 'roll') { if (Math.abs(o.x - r.x) > 120 || r.att) continue; const cy = w.ry(o.x) - o.r; const rr = o.r * 0.82; hit = Math.hypot(bx - o.x, by - cy) < rr + 10 || Math.hypot(r.x - o.x, r.y - 4 - cy) < rr + 2; }
+    else if (o.fam === 'roll') { if (o.passed || Math.abs(o.x - r.x) > 120 || r.att) continue; const cy = w.ry(o.x) - o.r; const rr = o.r * 0.82; hit = Math.hypot(bx - o.x, by - cy) < rr + 10 || Math.hypot(r.x - o.x, r.y - 4 - cy) < rr + 2; }
     else { if (Math.abs(o.x - r.x) > 80 || r.att) continue; if (!hz2Phase(o).on) continue; const gy = w.ry(o.x); const top = gy - o.hh * PHYS.hitH; hit = [[bx, by], [r.x, r.y - 4]].some(([px, py]) => Math.abs(px - o.x) < o.ww * 0.5 * PHYS.hitW + 6 && py > top && py < gy + 6); }
     if (!hit) continue;
     if (shield) { hz2Shield(r, o); continue; }
@@ -146,7 +173,7 @@ function hz2Hit(r, w, shield) {
   }
   return false;
 }
-// the Shield: wood, ice, rock, snow and lava bombs shatter on its bubble; iron (girder, balcony, gate) and ropes push the
+// the Shield: wood, ice, rock, snow and lava bombs shatter on its bubble; iron (girder, balcony) and ropes push the
 // bubble down and under them; a jet or a spurt splashes off it
 function hz2Shield(r, o) {
   const how = HZ2[o.kind].shield; run.stats.effects.shield++; run.stats.smashes++; addChain(SCORE.smash, how === 'shatter' ? 'Smash' : 'Deflect');
@@ -195,7 +222,7 @@ function drawHz2Direct(o, P, t) {
 // underside, a dark under-stroke along a rope, a non-rotating shade and a dark ring on a ball. Bridge-like pieces (mirror)
 // get the art's own support again at their left end, mirrored. False while a group has not loaded (the code drawing stands
 // in). hide: the surroundings only (the contrast check). Measured bounds: a ball is scaled from its measured circle; a
-// column's or gate's hitbox height shrinks to the art's if lower
+// column's hitbox height shrinks to the art's if lower
 function drawHz2Art(o, P, t, w, hide) {
   if (!o.art || !obstOn(o.scene)) return false; const A = OBST_ART[o.kind]; if (!A) return false; const k = 0.5;
   const rec = (g) => { const r = Art.rec(obstSrc(o.scene, g)); return r && r.vb ? r : null; };
@@ -227,34 +254,27 @@ function drawHz2Art(o, P, t, w, hide) {
   }
   if (o.fam === 'roll') {
     const rb = rec(A.g); if (!rb) return false; drawRoll(o, P, t, w, 'art');
-    if (rec(A.heap)) { const hx = o.x0 - 30; ctx.save(); ctx.translate(hx, w.ry(hx)); ctx.transform(1, (w.ry(hx + 40) - w.ry(hx - 40)) / 80, 0, 1, 0, 0); put(A.heap, 1450, 600, k); ctx.restore(); } // the heap stays where it was after the ball has gone
     const x = o.x; const gy = w.ry(x); const r = o.r; const cy = gy - r + 2; const vb = rb.vb; const kb = 2 * r / Math.max(1, vb[2]);
     dzShadow(x - r * 0.9, x + r * 0.9, gy, 0.9); // the contact shadow belongs to the snow (drawn with the surroundings)
     if (hide) return true;
-    const pre = !o.rel && R && o.x0 - R.x < o.D + (R.s || 900) * ROLL.tell; const wob = pre ? Math.sin(t * 22) * 3 : 0;
+    const wob = 0; // (round 26: no wobble before it goes; it is rolling whenever it is seen)
     ctx.save(); ctx.translate(x + wob, cy); ctx.rotate(o.rot || 0); put(A.g, vb[0] + vb[2] / 2, vb[1] + vb[3] / 2, kb); ctx.restore();
     // a non-rotating shade (lit from above, darker below) and a dark ring, then the bright rim on the rider's side and the warm line
     const sh = ctx.createLinearGradient(0, cy - r, 0, cy + r); sh.addColorStop(0, 'rgba(20,14,40,0)'); sh.addColorStop(0.45, 'rgba(20,14,40,0.18)'); sh.addColorStop(1, 'rgba(20,14,40,0.62)');
     ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(x + wob, cy, r, 0, TAU); ctx.fill();
     ctx.strokeStyle = dzBody(P, [30, 26, 46], 0.6); ctx.lineWidth = Math.max(4, 2.8 * ow); ctx.beginPath(); ctx.arc(x + wob, cy, r - 1, 0, TAU); ctx.stroke(); ctx.strokeStyle = DZ.warnA; ctx.lineWidth = Math.max(1.2, (o.kind === 'lavabomb' ? 2.2 : 1.1) / ((cam && cam.s) || 1)); ctx.beginPath(); ctx.arc(x + wob, cy, r + 0.5 + ctx.lineWidth / 2, 0, TAU); ctx.stroke(); // (round 23: a thin warm ring, ~1 screen px wider than the dark one; the dark ring carries the contrast) // a warm warning ring outside the dark one: it reads on snow and on a dark backdrop alike
     ctx.strokeStyle = DZ.rim; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x + wob, cy, r - 3, Math.PI * 0.62, Math.PI * 1.38); ctx.stroke(); 
-    if (pre) { ctx.strokeStyle = DZ.warnA; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + r + 8, cy - 10); ctx.lineTo(x + r + 26, cy - 10); ctx.moveTo(x + r + 18, cy - 18); ctx.lineTo(x + r + 26, cy - 10); ctx.lineTo(x + r + 18, cy - 2); ctx.stroke(); }
     return count();
   }
-  // timed: a base and a column that grows on the beat, or a gate post and a leaf that swings across
+  // timed (the fountain jet, the lava spurt): a base and a column that grows on the beat
+  // ((round 26) the gate's post-and-leaf path went with the gate; this branch was cut with it by mistake in the first freeze and is back)
+  if (!A.col) return false;
   const x = o.x; const gy = w.ry(x); const ph = hz2Phase(o);
-  if (A.col) {
-    const rb = rec(A.base); const rc = rec(A.col); if (!rb || !rc) return false; drawTimed(o, P, t, w, 'art'); dzShadow(x - 40, x + 40, gy, 1); if (hide) return true;
-    if (!o.hhChecked) { o.hhChecked = true; o.hh = Math.min(o.hh, (600 - rc.vb[1]) / 2); }
-    ctx.save(); ctx.translate(x, gy); outlined(() => put(A.base, rb.vb[0] + rb.vb[2] / 2, 600, k)); dzStripes(-rb.vb[2] * k / 2, -1.5, rb.vb[2] * k, 3); dzRim(-rb.vb[2] * k / 2, -(600 - rb.vb[1]) * k, 0); ctx.restore();
-    const on = ph.on ? Math.min(1, ph.f * 6) * (ph.f > 0.85 ? (1 - ph.f) / 0.15 : 1) : ph.tell ? 0.08 * ph.f : 0;
-    if (on > 0.01) { ctx.save(); ctx.translate(x, gy); ctx.scale(1, on); outlined(() => put(A.col, rc.vb[0] + rc.vb[2] / 2, 600, k)); ctx.restore(); }
-    return count();
-  }
-  const rp = rec(A.post); const rl = rec(A.leaf); if (!rp || !rl) return false; drawTimed(o, P, t, w, 'art'); dzShadow(x - 50, x + 40, gy, 1); if (hide) return true;
-  if (!o.hhChecked) { o.hhChecked = true; o.hh = Math.min(o.hh, (600 - rl.vb[1]) / 2); }
-  ctx.save(); ctx.translate(x - 50, gy); outlined(() => put(A.post, rp.vb[0], 600, k)); dzRim(0, -(600 - rp.vb[1]) * k, 0); ctx.restore();
-  const shut = ph.on ? 1 : ph.tell ? ph.f : 0; if (shut > 0.02) { ctx.save(); ctx.translate(x - 50 + rp.vb[2] * k, gy); ctx.scale(shut, 1); outlined(() => put(A.leaf, rl.vb[0], 600, k)); ctx.restore(); }
+  const rb = rec(A.base); const rc = rec(A.col); if (!rb || !rc) return false; drawTimed(o, P, t, w, 'art'); dzShadow(x - 40, x + 40, gy, 1); if (hide) return true;
+  if (!o.hhChecked) { o.hhChecked = true; o.hh = Math.min(o.hh, (600 - rc.vb[1]) / 2); }
+  ctx.save(); ctx.translate(x, gy); outlined(() => put(A.base, rb.vb[0] + rb.vb[2] / 2, 600, k)); dzStripes(-rb.vb[2] * k / 2, -1.5, rb.vb[2] * k, 3); dzRim(-rb.vb[2] * k / 2, -(600 - rb.vb[1]) * k, 0); ctx.restore();
+  const on = ph.on ? Math.min(1, ph.f * 6) * (ph.f > 0.85 ? (1 - ph.f) / 0.15 : 1) : ph.tell ? 0.08 * ph.f : 0;
+  if (on > 0.01) { ctx.save(); ctx.translate(x, gy); ctx.scale(1, on); outlined(() => put(A.col, rc.vb[0] + rc.vb[2] / 2, 600, k)); ctx.restore(); }
   return count();
 }
 function drawOver(o, P, t, w, back) { // back: the surroundings only; 'art': the surroundings the delivered art does not bring itself
@@ -268,9 +288,8 @@ function drawOver(o, P, t, w, back) { // back: the surroundings only; 'art': the
         ctx.fillStyle = steel; if (!art) ctx.fillRect(L - 12, gL - 250, 18, 262); ctx.fillRect(L - 12, gL - 250, 120, 10); ctx.fillRect(L + 96, gL - 250, 4, 60); ctx.fillRect(L - 60, gL - 250, 50, 10); ctx.fillRect(L - 66, gL - 252, 14, 30);
         ctx.fillStyle = dzBack(P, [60, 70, 84]); ctx.beginPath(); ctx.moveTo(Rr - 40, gR + 14); ctx.lineTo(Rr + 150, gR + 14); ctx.lineTo(Rr + 170, gR - 22); ctx.lineTo(Rr - 56, gR - 22); ctx.closePath(); ctx.fill();
         ctx.fillStyle = steel; if (!art) { ctx.fillRect(Rr - 4, gR - 300, 8, 290); ctx.fillRect(Rr - 30, gR - 240, 60, 5); }
-      } else { // two lattice lift pylons and the lift hut beside the right one
+      } else { // two lattice lift pylons ((round 26) the lift hut beside the right one is gone: a house on the track plane)
         if (!art) for (const px of [L, Rr]) { const g = w.ry(px); ctx.fillStyle = steel; ctx.beginPath(); ctx.moveTo(px - 14, g + 12); ctx.lineTo(px - 5, g - 190); ctx.lineTo(px + 5, g - 190); ctx.lineTo(px + 14, g + 12); ctx.closePath(); ctx.fill(); ctx.fillRect(px - 26, g - 196, 52, 8); ctx.fillStyle = snow; ctx.fillRect(px - 27, g - 200, 54, 4); }
-        ctx.fillStyle = dzBack(P, [120, 80, 60]); ctx.fillRect(Rr + 34, gR - 70, 90, 80); ctx.fillStyle = dzBack(P, [80, 50, 44]); ctx.beginPath(); ctx.moveTo(Rr + 26, gR - 70); ctx.lineTo(Rr + 79, gR - 104); ctx.lineTo(Rr + 132, gR - 70); ctx.closePath(); ctx.fill(); ctx.fillStyle = snow; ctx.fillRect(Rr + 28, gR - 74, 102, 4); ctx.fillStyle = 'rgba(255,214,140,0.9)'; ctx.fillRect(Rr + 50, gR - 50, 18, 16);
       }
       if (back) break;
       // the danger posts in front: striped near their tops, rimmed on the left
@@ -344,26 +363,13 @@ function drawOver(o, P, t, w, back) { // back: the surroundings only; 'art': the
       ctx.fillStyle = rgbStr(mixRgb([90, 130, 80], P.dark, 0.3)); ctx.beginPath(); ctx.arc(L + 30, u - th - 16, 10, 0, TAU); ctx.arc(L + 80, u - th - 18, 12, 0, TAU); ctx.fill(); dzStripes(L, u - 6, Rr - L, 6); dzRim(L, u - th - 14, u); ctx.fillStyle = snow; ctx.fillRect(L - 2, u - th - 17, Rr - L, 4); break; }
   }
 }
-// the source uphill of a rolling thing (o.x0: where it sits until it goes): a cornice, a log stack, a barrel rack, a scree chute
-// or a lava vent, striped where the thing leaves it
-function drawRollSource(o, P, w) {
-  const x0 = o.x0; const g = w.ry(x0); const back = (c) => dzBack(P, c);
-  switch (o.look) {
-    case 'snowball': case 'iceball': { ctx.fillStyle = back(o.look === 'iceball' ? [120, 170, 210] : [220, 226, 236]); ctx.beginPath(); ctx.moveTo(x0 - 150, g - 10); ctx.lineTo(x0 - 120, g - 120); ctx.lineTo(x0 - 30, g - 140); ctx.lineTo(x0 + 10, g - 110); ctx.lineTo(x0 + 6, g - 70); ctx.lineTo(x0 + 30, g + 10); ctx.closePath(); ctx.fill(); ctx.fillStyle = rgbStr(P.snowHi); ctx.beginPath(); ctx.moveTo(x0 - 124, g - 118); ctx.lineTo(x0 - 30, g - 144); ctx.lineTo(x0 + 22, g - 112); ctx.lineTo(x0 + 10, g - 104); ctx.lineTo(x0 - 30, g - 132); ctx.closePath(); ctx.fill(); break; }
-    case 'log': { ctx.fillStyle = back([120, 92, 70]); for (let k = 0; k < 5; k++) { const cx = x0 - 120 + (k % 3) * 34 + (k > 2 ? 17 : 0); const cy = g - 14 - (k > 2 ? 30 : 0); ctx.beginPath(); ctx.arc(cx, cy, 17, 0, TAU); ctx.fill(); } ctx.fillRect(x0 - 140, g - 8, 110, 18); break; }
-    case 'barrel': { ctx.fillStyle = back([110, 84, 62]); ctx.fillRect(x0 - 150, g - 96, 10, 108); ctx.fillRect(x0 - 40, g - 96, 10, 108); ctx.fillRect(x0 - 156, g - 100, 132, 8); ctx.fillRect(x0 - 156, g - 48, 132, 6); ctx.fillStyle = back([150, 104, 70]); for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(x0 - 120 + k * 34, g - 66, 15, 0, TAU); ctx.fill(); } break; }
-    case 'boulder': case 'lavabomb': { const lava = o.look === 'lavabomb'; ctx.fillStyle = back(lava ? [70, 40, 46] : [180, 100, 76]); ctx.beginPath(); ctx.moveTo(x0 - 200, g + 10); ctx.lineTo(x0 - 160, g - 150); ctx.lineTo(x0 - 110, g - 160); ctx.lineTo(x0 - 40, g - 40); ctx.lineTo(x0 + 24, g + 10); ctx.closePath(); ctx.fill(); if (lava) { ctx.fillStyle = 'rgba(255,130,40,0.8)'; ctx.fillRect(x0 - 150, g - 156, 34, 6); } else { ctx.fillStyle = rgbStr(P.dark, 0.25); for (let k = 0; k < 6; k++) ctx.fillRect(x0 - 150 + k * 18, g - 130 + k * 22, 12, 6); } break; }
-  }
-  dzStripes(x0 - 46, g + 2, 40, 5);
-}
+// (round 26: the source uphill of a rolling thing (a cornice, a log stack, a barrel rack, a scree chute, a lava vent) is no
+// longer drawn: the thing is rolling down the open slope whenever it is in view)
 function drawRoll(o, P, t, w, back) {
-  const x = o.x; const gy = w.ry(x); const cy = gy - o.r + 2; const r = o.r; const pre = !o.rel && R && o.x0 - R.x < o.D + (R.s || 900) * ROLL.tell; const wob = pre ? Math.sin(t * 22) * 3 : 0;
-  if (back !== 'art') drawRollSource(o, P, w); // the art brings its own heap
-  if (o.rel) { ctx.fillStyle = rgbStr(P.dark, 0.22); for (let xx = o.x0; xx < x - r; xx += 14) { const g = w.ry(xx); ctx.fillRect(xx, g - 1, 9, 3); } } // its track on the snow
-  if (!o.rel && back !== 'art') { ctx.fillStyle = dzBack(P, o.look === 'lavabomb' ? [60, 36, 40] : o.look === 'barrel' || o.look === 'log' ? [110, 84, 64] : [210, 214, 226]); ctx.beginPath(); ctx.ellipse(o.x0 - 30, gy + 6, 54, 20, 0, Math.PI, TAU); ctx.fill(); }
+  const x = o.x; const gy = w.ry(x); const cy = gy - o.r + 2; const r = o.r; const wob = 0;
+  if (o.rel) { ctx.fillStyle = rgbStr(P.dark, 0.22); for (let xx = Math.max(o.x0, x - 520); xx < x - r; xx += 14) { const g = w.ry(xx); ctx.fillRect(xx, g - 1, 9, 3); } } // its track on the snow (the last stretch of it)
   dzShadow(x - r * 0.9, x + r * 0.9, gy, 0.9); // the contact shadow belongs to the snow
   if (back) return;
-  if (pre) { ctx.strokeStyle = DZ.warnA; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + r + 8, cy - 10); ctx.lineTo(x + r + 26, cy - 10); ctx.moveTo(x + r + 18, cy - 18); ctx.lineTo(x + r + 26, cy - 10); ctx.lineTo(x + r + 18, cy - 2); ctx.stroke(); } // the tell: it wobbles, an arrow shows where it will go
   ctx.save(); ctx.translate(x + wob, cy); ctx.rotate(o.rot || 0);
   switch (o.look) {
     case 'snowball': ctx.fillStyle = dzBody(P, [140, 150, 186], 0.48); ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill(); ctx.fillStyle = dzBody(P, [150, 160, 186], 0.3); ctx.beginPath(); ctx.arc(6, 8, r * 0.6, 0, Math.PI); ctx.fill(); ctx.strokeStyle = dzBody(P, [120, 130, 160], 0.3); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0.4, 2.2); ctx.stroke(); break;
@@ -377,7 +383,7 @@ function drawRoll(o, P, t, w, back) {
   // the rim on the side the rider comes from, a warm warning line round the rest
   ctx.strokeStyle = DZ.rim; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x + wob, cy, r - 1, Math.PI * 0.62, Math.PI * 1.38); ctx.stroke();
   ctx.strokeStyle = DZ.warnA; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x + wob, cy, r + 1, Math.PI * 1.45, Math.PI * 2.55); ctx.stroke();
-  if (o.rel && o.look !== 'lavabomb') { ctx.fillStyle = rgbStr(P.snowHi, 0.6); for (let k = 0; k < 3; k++) { const f = ((t * 4 + k / 3) % 1); ctx.beginPath(); ctx.arc(x - r - f * 40, gy - 4 - f * 16, 4 + f * 4, 0, TAU); ctx.fill(); } } // spray behind it
+  if (o.rel && o.vb > 40 && o.look !== 'lavabomb') { ctx.fillStyle = rgbStr(P.snowHi, 0.6); for (let k = 0; k < 3; k++) { const f = ((t * 4 + k / 3) % 1); ctx.beginPath(); ctx.arc(x - r - f * 40, gy - 4 - f * 16, 4 + f * 4, 0, TAU); ctx.fill(); } } // spray behind it
 }
 function drawTimed(o, P, t, w, back) {
   const x = o.x; const gy = w.ry(x); const ph = hz2Phase(o); const h = o.hh;
@@ -390,16 +396,6 @@ function drawTimed(o, P, t, w, back) {
       ctx.fillStyle = rgbStr(mixRgb([150, 200, 220], P.snowHi, 0.3)); ctx.fillRect(x - 66, gy - 21, 132, 4); dzStripes(x - 74, gy - 10, 148, 6); dzRim(x - 80, gy - 18, gy + 8);
       if (ph.on) { const k = Math.min(1, ph.f * 6) * (ph.f > 0.85 ? (1 - ph.f) / 0.15 : 1); ctx.fillStyle = rgbStr(mixRgb([140, 200, 236], P.snowHi, 0.2), 0.92); ctx.beginPath(); ctx.moveTo(x - 10, gy - 18); ctx.lineTo(x - 16, gy - h * k); ctx.quadraticCurveTo(x, gy - h * k - 22, x + 16, gy - h * k); ctx.lineTo(x + 10, gy - 18); ctx.closePath(); ctx.fill(); ctx.fillStyle = DZ.rim; ctx.fillRect(x - 15, gy - h * k, 2.5, h * k - 18); ctx.fillStyle = rgbStr(P.snowHi, 0.8); for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(x + (i - 2) * 10, gy - h * k - 6 + Math.abs(i - 2) * 6, 5, 0, TAU); ctx.fill(); } }
       else if (ph.tell) { ctx.fillStyle = rgbStr(P.snowHi, 0.9); for (let i = 0; i < 4; i++) { const f = ((t * 4 + i / 4) % 1); ctx.beginPath(); ctx.arc(x + (i - 1.5) * 9, gy - 20 - f * (10 + 30 * ph.f), 3 + 2 * ph.f, 0, TAU); ctx.fill(); } }
-      break; }
-    case 'gate': { // a gateway in a garden wall: wall on both sides, an arch high above (clear of a jump), the leaf swings shut on a beat
-      if (back === 'art') break; // (round 22) the delivered art stands alone: no code statue, walls or fissures beside it
-      const wall = dzBack(P, [210, 160, 130]); ctx.fillStyle = wall; ctx.fillRect(x - 170, gy - 120, 120, 132); ctx.fillRect(x + 48, gy - 120, 120, 132); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(x - 172, gy - 124, 124, 5); ctx.fillRect(x + 46, gy - 124, 124, 5);
-      ctx.fillStyle = wall; ctx.beginPath(); ctx.moveTo(x - 50, gy - 230); ctx.quadraticCurveTo(x, gy - 280, x + 48, gy - 230); ctx.lineTo(x + 48, gy - 214); ctx.quadraticCurveTo(x, gy - 262, x - 50, gy - 214); ctx.closePath(); ctx.fill();
-      if (back) break;
-      dzShadow(x - 50, x + 48, gy, 1); ctx.fillStyle = dzBody(P, [186, 136, 100], 0.34); ctx.fillRect(x - 50, gy - 230, 22, 242); ctx.fillRect(x + 34, gy - 230, 14, 242); dzStripes(x - 50, gy - h - 20, 22, 10); dzRim(x - 50, gy - 230, gy + 10);
-      const open = ph.on ? 0 : ph.tell ? 1 - ph.f : 1; const wd = lerp(o.ww + 28, 8, open); const iron = dzBody(P, [40, 34, 50], 0.5); ctx.fillStyle = iron; ctx.fillRect(x - 30, gy - h, wd, 6); ctx.fillRect(x - 30, gy - h * 0.45, wd, 4); ctx.fillRect(x - 30, gy - 10, wd, 4);
-      ctx.strokeStyle = iron; ctx.lineWidth = 2.5; ctx.beginPath(); for (let k = 0; k <= 4; k++) { const xx = x - 30 + wd * k / 4; ctx.moveTo(xx, gy - h); ctx.lineTo(xx, gy - 6); } ctx.stroke(); if (wd > 20) dzStripes(x - 30, gy - h - 6, wd, 6);
-      if (ph.tell || ph.on) { ctx.fillStyle = rgbStr([255, 90, 60], 0.55 + 0.4 * Math.sin(t * 20)); ctx.beginPath(); ctx.arc(x - 39, gy - h - 34, 6, 0, TAU); ctx.fill(); } // a warning lamp on the post
       break; }
     case 'spurt': { // a fissure field: smaller glowing cracks around, the big one in the middle spurts lava on a beat
       if (back === 'art') break; // (round 22) the delivered art stands alone: no code statue, walls or fissures beside it

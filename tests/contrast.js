@@ -12,7 +12,7 @@ const { chromium } = require('playwright'); const assert = require('assert'); co
 const MIN_MED = Number(process.env.MIN_MED || 20); const MIN_ART = Number(process.env.MIN_ART || 25); const fs = require('fs'); const path = require('path');
 const hasArt = (scene) => fs.existsSync(path.join(__dirname, '..', 'art', scene, 'obstacles.svg'));
 const need = (r) => (r.isNew && hasArt(r.scene) ? MIN_ART : MIN_MED); // delta E 20: a large, at-a-glance difference (2.3 is just noticeable)
-const NEW = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony', 'irongate'], volcanic: ['lavaspurt', 'lavabomb'] };
+const NEW = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
 const SIZES = [[1280, 720], [390, 844]]; const BANDS = [[520, 760], [300, 460], [140, 260]]; // px ahead of the rider
 async function measure(b, port, size, scene, kind, isNew) {
   const [w, h] = size; const dbg = { autopilot: 'safe', startBiome: scene, timeScale: 1.5, seed: 5, hz2On: true, patterns: isNew ? { H: kind, S: 'skip', B: 'cruise' } : { S: 'skip', B: 'cruise' } };

@@ -80,6 +80,18 @@ function drawBackdrop(t, dt) {
   list.sort((a, b) => a.L.depth - b.L.depth);
   for (let i = 0; i < list.length; i++) if (!SKIP.has('L' + i)) drawLayerRT(list[i], bl, P, t); // depth haze: see hazedPalette
   if (bl.fog > 0.01 && !SKIP.has('fog')) fogBank(P, bl, hy, B.V);
+  if (B.frameN % 20 === 0) prewarmLayers();
+}
+// (round 26) the strips and foreground pieces of the current and the next scene are scaled as soon as their files are in,
+// at the sizes this view draws them (Art.get: decoded and scaled off the main thread): nothing of the next scene is first
+// decoded when its boundary comes into view. A foreground piece is only asked for once here (its size follows the zoom)
+function prewarmLayers() {
+  const B = Backdrop;
+  for (const id of Art.recent) for (const r of B.rt) {
+    if (r.b !== id || !r.L.src) continue; const L = r.L;
+    if (r.fg && L.srcs.every((q) => { const rc = Art.imgs.get(q); return !rc || rc.scaled.size || rc.pending.size; })) continue;
+    layerImgs(L, { h: L.height * (L.screenHeight ? H : B.V), rs: r.fg ? Math.ceil(Math.pow(B.zr, 0.75) * 4) / 4 : 1 }, id);
+  }
 }
 function nearSeg(id) { const S = world.segs; for (let i = 0; i < S.length; i++) if (S[i].id === id && S[i].x1 > cam.trackX - 20000 && S[i].x0 < cam.trackX + 20000) return true; return false; }
 function drawForeground(t) {
@@ -222,7 +234,7 @@ function layerImgs(L, c, b) {
   const rs = c.rs || 1;
   for (const [src, rec] of recs) {
     const ih = c.h * rec.img.naturalHeight / maxH; const img = (L.shade ? Art.get(src, ih * DPR * rs, BIOME[b].P.dark, L.shade, rs !== 1, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor) : Art.get(src, ih * DPR * rs, BIOME[b].P.haze, L.haze, rs !== 1, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor)); if (!img) return null;
-    out.push({ src, img, iw: ih * img.width / img.height, ih });
+    out.push({ src, img, iw: ih * img.width / img.height, ih, fade: L.fadeBase || 0 });
   }
   return out;
 }
@@ -331,8 +343,20 @@ function fgFade(c, key, x, y, w, h, im) {
   return a;
 }
 // is any of the piece's pixels opaque inside the box (fractions of its width / height)? (a coarse alpha grid made once per drawing)
+// (round 26) the grid comes from the picture itself, made at load off the frame (Art.grid; the fade at its foot is applied
+// here). Before, it was read from the scaled GPU canvas on the frame that first drew the piece: that read waited for the
+// card to raster everything queued (the 0.5 s stall at the first tree of a scene). The old way remains for debug.artBitmap false
 const fgGrid = new WeakMap();
 function fgSolid(im, u0, u1, v0, v1) {
+  if (Art.bmp) {
+    const A = Art.grid(im.src); if (!A) return true; /* being made (a frame or two): counts as solid */
+    if (A.a) {
+      const n = A.n; const m = A.m; const fd = im.fade || 0;
+      const i0 = Math.max(0, Math.floor(clamp(u0, 0, 1) * n)); const i1 = Math.min(n - 1, Math.floor(clamp(u1, 0, 1) * n)); const j0 = Math.max(0, Math.floor(clamp(v0, 0, 1) * m)); const j1 = Math.min(m - 1, Math.floor(clamp(v1, 0, 1) * m));
+      for (let j = j0; j <= j1; j++) { const v = (j + 0.5) / m; const f = fd > 0 && v > 1 - fd ? 1 - (v - (1 - fd)) / fd : 1; for (let i = i0; i <= i1; i++) if (A.a[j * n + i] * f > 90) return true; }
+      return false;
+    }
+  }
   let G = fgGrid.get(im.img);
   if (!G) { G = { n: 24, m: 24, a: null }; try { const cv = document.createElement('canvas'); cv.width = G.n; cv.height = G.m; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im.img, 0, 0, G.n, G.m); const d = g.getImageData(0, 0, G.n, G.m).data; G.a = new Uint8Array(G.n * G.m); for (let i = 0; i < G.n * G.m; i++) G.a[i] = d[i * 4 + 3] > 90 ? 1 : 0; } catch (e) { G.a = null; } fgGrid.set(im.img, G); }
   if (!G.a) return true;
@@ -448,7 +472,7 @@ function drawQuay(g, c, x0, x1, qh, holes) {
 // arch openings along the bottom edge of a hero image (transparent runs of its last rows), as screen spans
 const openingsCache = new WeakMap();
 function heroOpenings(img, hx0, hw) {
-  let runs = openingsCache.get(img);
+  let runs = img._open || openingsCache.get(img); // (round 26) _open: read from the bitmap when the size was made (Art.get), not from the GPU canvas on a frame
   if (!runs) {
     runs = [];
     try {

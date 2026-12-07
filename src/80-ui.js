@@ -518,6 +518,8 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   },
   contrastImgs: (kind) => { const t = run ? run.t : 0; HIDE.noGlow = true; render(1, 0, t); const a = canvas.toDataURL(); HIDE.kind = kind; render(1, 0, t); const b2 = canvas.toDataURL(); HIDE.kind = null; HIDE.noGlow = false; render(1, 0, t); return [a, b2]; }, // (round 22, tests) the two renders the contrast check compares
   rollScan: (o) => rollScan(o || {}),
+  // (round 26, tests) every rolling thing of the world as it is now, and the view's left and right edge in world px
+  rolls: () => (world ? { roll: { view: ROLL.view, behind: ROLL.behind }, view: [cam.x - W / 2 / cam.s, cam.x + W / 2 / cam.s], rx: R ? R.x : 0, zoom: cam.s / baseScale(), list: world.haz2.filter((o) => o.fam === 'roll').map((o) => ({ k: o.kind, x: o.x, x0: o.x0, meet: o.meet, r: o.r, D: o.D, share: o.k, rel: !!o.rel, passed: !!o.passed, gone: !!o.gone, smashed: !!o.smashed, vx: o.vx || 0, rot: o.rot || 0 })) } : null),
   giantTrial: (p) => giantTrial(p || {}),
   bigJumpTrials: () => ['no input', 'jump at the lip', 'race the in-run, jump at the lip', 'brake the in-run, no jump'].map((plan) => { // (round 23, tests) the big jumps, by scripted inputs
     resetWorld(currentRider().look, false); Input.clear(); Ctl.down = false; let st = null; let held = false; let tapped = false; let air0 = null; let vAt = null;
@@ -545,6 +547,25 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   hz2Info: () => (world ? world.haz2.filter((o) => (o.x1 || o.x) > R.x - 200).slice(0, 4).map((o) => ({ kind: o.kind, art: !!o.art, span: o.x1 != null ? Math.round(o.x1 - o.x0) : null, r: o.r || null, hh: o.hh || null, ww: o.ww || null, under: o.under ? Math.round(world.ry(o.level ? o.x0 : o.x) - o.under(o.level ? o.x0 : o.x)) : null })) : []), obstArtDrawn: () => Art.stats.obstArt || 0, // (round 21)
   setBrake: (on) => { Pilot.brake = !!on; }, // (round 21, tests) the autopilot brakes while set
   patX: () => (world ? world.patX.slice() : []),
+  // (round 26) every post of the big jumps (banner gates, poles, masts, flags, boards) and of the speed gates: where its foot
+  // is drawn and where the snow line is at its own x (world px), and both on screen (tests/visual.js: no post stands on air)
+  posts: () => { if (!world || !cam) return []; const w = world; const out = []; const S = (x, y) => [Math.round((W / 2 + (x - cam.x) * cam.s) * 10) / 10, Math.round((H / 2 + (y - cam.y) * cam.s) * 10) / 10];
+    const add = (kind, x, top, foot) => { const gy = w.ry(x); const [sx, sFoot] = S(x, foot); out.push({ kind, x: Math.round(x), top: Math.round(top), foot: Math.round(foot), gy: Math.round(gy), sx, sFoot, sGy: S(x, gy)[1], sTop: S(x, top)[1] }); };
+    for (const st of w.ramps) for (const p of rampPosts(st)) { add(st.id + ':' + p.kind, p.x, p.top, p.gy + POST_FOOT); if (p.gate) add(st.id + ':' + p.kind, p.xr, p.top, p.gr + POST_FOOT); }
+    for (const q of w.gates) if (q.theme === 'aurora' || q.theme === 'slalom') { const ph = (q.theme === 'aurora' ? 70 : 130) * 0.78; const gy = w.ry(q.x + 54); add('gate:' + q.theme, q.x + 54, gy - ph + 12, gy + 12); }
+    return out; },
+  // (round 26) what stands near the rider, in world px, and the camera (the picture tools crop around a piece)
+  near: (a, b) => { if (!world || !R || !cam) return null; const w = world; const x0 = R.x + (a == null ? -600 : a); const x1 = R.x + (b == null ? 2600 : b); const In = (p, q) => (q == null ? p : q) > x0 && p < x1; const g = (x) => Math.round(w.ry(x));
+    return { rx: R.x, ry: R.y, cam: { x: cam.x, y: cam.y, s: cam.s, W, H },
+      decor: w.decor.filter((d) => In(d.x, d.x1)).map((d) => ({ k: d.kind, x: Math.round(d.x), x1: d.x1 != null ? Math.round(d.x1) : null, gy: g(d.x), y: d.y != null ? Math.round(d.y) : null, style: d.style || d.theme || null, seed: d.seed != null ? +d.seed.toFixed(3) : null, clear: !w.obs.some((o) => Math.abs(o.x - d.x) < 520) })),
+      obs: w.obs.filter((o) => In(o.x)).map((o) => ({ k: o.kind, x: Math.round(o.x), gy: g(o.x), w: o.w, h: o.h })),
+      structs: w.structs.filter((q) => In(q.x0, q.x1)).map((q) => ({ k: q.kind, id: q.id, hard: !!q.hard, x0: Math.round(q.x0), x1: Math.round(q.x1), xa: Math.round(q.line[0].x), ya: Math.round(q.line[0].y), xEnd: Math.round(q.xEnd), lipX: q.lipX != null ? Math.round(q.lipX) : null, lipY: q.lipY != null ? Math.round(q.lipY) : null, topX: q.top ? Math.round(q.top.x) : null })),
+      ramps: w.ramps.filter((q) => In(q.x0, q.x1)).map((q) => ({ id: q.id, style: q.style, hard: !!q.hard, x0: Math.round(q.x0), x1: Math.round(q.x1), topX: Math.round(q.top.x), topY: Math.round(q.top.y), lipX: Math.round(q.lipX), lipY: Math.round(q.lipY), kX: Math.round(q.kX), air: q.air })),
+      gates: w.gates.filter((q) => In(q.x)).map((q) => ({ x: Math.round(q.x), gy: g(q.x), theme: q.theme || null })),
+      haz2: w.haz2.filter((o) => In(o.x0 != null ? Math.min(o.x0, o.x) : o.x, o.x1 != null ? Math.max(o.x1, o.x) : o.x)).map((o) => ({ k: o.kind, fam: o.fam, x: Math.round(o.x), x0: o.x0 != null ? Math.round(o.x0) : null, x1: o.x1 != null ? Math.round(o.x1) : null, gy: g(o.x), r: o.r || null, rel: !!o.rel, gone: !!o.gone, smashed: !!o.smashed, passed: !!o.passed, meet: o.meet != null ? Math.round(o.meet) : null, vx: Math.round(o.vx || 0) })),
+      paths: w.paths.filter((p) => In(p.bx0 + p.ox, p.bx1 + p.ox)).map((p) => ({ k: p.kind, x0: Math.round(p.bx0 + p.ox), x1: Math.round(p.bx1 + p.ox) })),
+      cons: w.cons.filter((q) => In(q.x0, q.x1)).map((q) => ({ x: Math.round(q.x), type: q.type, from: q.from, to: q.to })),
+      boosts: w.boosts.filter((q) => In(q.x0, q.x1)).map((q) => ({ x0: Math.round(q.x0), x1: Math.round(q.x1) })) }; },
   // (round 19) the camera and the rider this frame, for tests/camera.js
   cam: () => (R && cam && run ? { dbgF: cam.dbgF, vy: cam.vy, refV: cam.refV, gy: world ? world.ground(R.x) : null, lpx: R.lp ? R.lp.x : null, lpy: R.lp ? R.lp.y : null, dbg: cam.dbg, sr: cam.sr, dir: cam.dir, t: run.t, s: cam.s, x: cam.x, y: cam.y, W, H, rx: R.x, ry: R.y, g: R.grounded, att: !!R.att, st: !!(R.att && R.att.p.st) || !!(world && world.structs.some((q) => R.x > q.x0 && R.x < q.xEnd + 60)), loop: !!(R.att && R.att.p.mode === 'loop'), loopNear: !!cam.loopNear, chase: (cam.chaseK || 0) > 0.01, lp: !!cam.landPan, big: !!cam.big, air: R.airT, cr: R.crashed, scr: run && App.screen === 'ride' } : null),
   profile: (x0, x1, step) => { const out = []; for (let x = x0; x <= x1; x += step || 20) out.push([Math.round(x), +world.ry(x).toFixed(1), +world.slope(x).toFixed(3), world.gapAt(x) ? world.gapAt(x).kind : '']); return { out, pts: world.pts.filter((p) => p.x >= x0 - 400 && p.x <= x1 + 200).map((p) => [Math.round(p.x), Math.round(p.y), p.m == null ? null : +p.m.toFixed(3), p.fixed]) }; },
@@ -583,6 +604,18 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
       xs.forEach((a, i) => { const c = (a[0] + a[1]) / 2; if ((a[0] >= 0 && a[1] <= W) || (c > W * 0.3 && c < W * 0.7)) seen[i] = true; }); /* fully in view, or centred (a landmark wider than a phone screen) */ for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) { const o = Math.min(xs[i][1], xs[j][1]) - Math.max(xs[i][0], xs[j][0]); const vis = Math.max(xs[i][0], xs[j][0]) < W && Math.min(xs[i][1], xs[j][1]) > 0; if (vis) worst = Math.max(worst, o); } }
     return { worst: Math.round(worst), seen, layers: rs.map((q) => q.L.src) }; },
   adaptForce: (k) => { Adapt.on = false; Adapt.k = k; resize(); }, // test-only: a fixed resolution step
+  // (round 26) the art loader's records (tests/backdrop.js): which way the sizes are made, and whether any scaled drawing came out empty
+  artState: () => ({ bmp: Art.bmp, recent: Art.recent.slice(), list: Array.from(Art.imgs).map(([src, r]) => { let blank = 0; let n = 0;
+    for (const cv of r.scaled.values()) { n++; try { const c = document.createElement('canvas'); c.width = 16; c.height = 16; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(cv, 0, 0, 16, 16); const d = g.getImageData(0, 0, 16, 16).data; let a = 0; for (let i = 3; i < d.length; i += 4) a += d[i]; if (!a) blank++; } catch (e) { blank++; } }
+    return { src, ok: r.ok, failed: r.failed, v: r.v, scaled: n, pending: r.pending.size, blank, grid: !!(r.grid && r.grid.a), warm: r.warm ? r.warm.length : null, want: r.want, svg: r.svg, blob: !!r.blob, noBmp: !!r.noBmp }; }) }),
+  // the same picture made both ways at height h: the file drawn directly (the old way) against the bitmap the loader makes -> mean and edge differences
+  artDiff: (src, h) => new Promise((done) => { const rec = Art.imgs.get(src); if (!rec || !rec.ok) return done(null); const im = new Image(); im.onerror = () => done(null);
+    im.onload = () => { const w = Math.max(1, Math.round(rec.img.naturalWidth * h / rec.img.naturalHeight)); const same = im.naturalWidth === rec.img.naturalWidth && im.naturalHeight === rec.img.naturalHeight;
+      const px = (pic) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(pic, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+      const edge = (d) => { let l = 0; let r = 0; for (let y = 0; y < h; y++) { l += d[(y * w) * 4 + 3]; r += d[(y * w + w - 1) * 4 + 3]; } return [Math.round(l / h), Math.round(r / h)]; };
+      const a = px(im); const p = Art.bitmap(rec, w, h, 'high'); if (!p) return done({ bmp: false, same });
+      p.then((b) => { const d = px(b); b.close(); let sum = 0; for (let i = 0; i < d.length; i++) sum += Math.abs(d[i] - a[i]); done({ bmp: true, same, w, h, mean: sum / d.length, edgeFile: edge(a), edgeBitmap: edge(d) }); }, () => done({ bmp: false, same })); };
+    im.src = src.split('#')[0]; }),
   gpu: () => ({ on: GPU.on, tileScale: TT.ts, tiles: TT.tiles.size, tileRenders: TT.renders, layerOwners: WL.owners.size, layerRenders: WL.renders, textSprites: TXT.m.size, mem: gpuMem() }), // (round 25) the GPU drawing path's caches (tests/gpuperf.js)
   adapt: () => ({ on: Adapt.on, k: Adapt.k, done: Adapt.done, log: Adapt.log, dpr: DPR, w: stage.width, h: stage.height }), // the adaptive resolution's state
   popupScreen: (text, sx, sy, size) => { popups.push({ text, x: cam.x + (sx - W / 2) / cam.s, y: cam.y + (sy - H / 2) / cam.s, t: 0, col: '#fff', size: size || 1 }); }, // a popup at a screen position (CSS px), for the HUD-overlap check
@@ -635,7 +668,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   audit: () => {
     if (!world) return null; const w = world; const slopeOver = (x0, x1) => { let m = 0; for (let x = x0; x <= x1; x += 8) m = Math.max(m, Math.abs(w.slope(x))); return m; };
     return {
-      decor: w.decor.filter((d) => STANDING_DECOR.has(d.kind)).map((d) => ({ kind: d.kind, x: Math.round(d.x), sink: d.kind === 'lamp' ? LAMP_SINK : DECOR_SINK, scale: d.kind === 'lamp' ? 1 : DECOR_SCALE, inGap: !!w.gapAt(d.x) })),
+      decor: w.decor.filter((d) => STANDING_DECOR.has(d.kind)).map((d) => ({ kind: d.kind, x: Math.round(d.x), sink: decorPlane(d).sink, scale: decorPlane(d).scale, haze: decorPlane(d).haze, inGap: !!w.gapAt(d.x) })),
       natural: w.obs.filter((o) => NATURAL.has(o.kind)).map((o) => ({ kind: o.kind, slope: +w.slope(o.x).toFixed(3), sink: NATURAL_SINK, drawnBeforeTerrain: true })),
       riderH: riderDrawnH(), props: Object.assign({}, BIOME.zurich.props), fgLayers: Backdrop.rt.filter((r) => r.fg && r.b === world.biomeAt(cam.trackX)).length,
       rails: w.paths.filter((p) => p.mode === 'ride' && p.lift != null && p.kind !== 'slopeRail').map((p) => ({ kind: p.kind, x: Math.round(p.bx0), maxSlope: +slopeOver(p.bx0, p.bx1).toFixed(3) })),
@@ -784,7 +817,7 @@ function rollScan(opt) {
   };
   const base = trial(null, 0, null); // no input: where it is released and met
   const out = { base, rows: [] }; if (base.rel == null || base.meetT == null) return out;
-  const t0 = base.rel - (opt.before != null ? opt.before : 1.0); const t1 = base.meetT - 0.1; const tap = opt.tap || 0;
+  const t0 = Math.max(base.rel - (opt.before != null ? opt.before : 1.0), base.meetT - (opt.span != null ? opt.span : 2.6)); const t1 = base.meetT - 0.1; /* (round 26: it rolls from far out of sight; the scan starts when it is about to come into view) */ const tap = opt.tap || 0;
   for (let tb = t0; tb <= t1 + 1e-6; tb += opt.bStep || 0.1) {
     const be = tap ? tb + tap : 1e9; const ok = []; let first = null; let last = null; let best = 0; let runL = 0; let n = 0;
     for (let tj = tb + 0.05; tj <= base.meetT + (opt.jEnd || 3); tj += opt.jStep || 0.02) { const r2 = trial(tb, be, tj); n++; if (r2.ok) { ok.push(+tj.toFixed(2)); if (first == null) first = tj; last = tj; runL += opt.jStep || 0.02; best = Math.max(best, runL); } else runL = 0; }
@@ -818,8 +851,8 @@ function refObj(type, key) { const w = world; if (type === 'haz2') return w.haz2
 function refBox(type, o) { const w = world;
   if (type === 'haz2') { // (round 21) the hazard with its surroundings (they reach out ~220 px)
     if (o.fam === 'over') { const gy = Math.min(w.ry(o.x0 - 150), w.ry(o.x1 + 150), w.ry(o.x)); const gb = Math.max(w.ry(o.x0 - 150), w.ry(o.x1 + 230)); const top = o.look === 'stalactite' ? gy - 620 : o.look === 'branch' ? gy - 520 : o.look === 'balcony' ? gy - OVER_H - 360 : o.look === 'overhang' ? gy - OVER_H - 300 : o.rope ? gy - 320 : gy - OVER_H - (o.th || 30) - 60; return [o.x0 - (o.look === 'pergola' ? 170 : 110), top, o.x1 + (o.look === 'balcony' || o.look === 'overhang' ? 240 : o.look === 'pergola' || o.rope ? 180 : 110), gb + 16]; }
-    if (o.fam === 'roll') { const gy = w.ry(o.x0); return [o.x0 - 220, gy - 180, o.x0 + o.r + 60, w.ry(o.x0 + o.r + 60) + 22]; }
-    const gy = w.ry(o.x); return [o.x - 180, gy - (o.look === 'gate' ? 290 : o.look === 'jet' ? 200 : o.hh + 60), o.x + 180, w.ry(o.x + 180) + 16]; }
+    if (o.fam === 'roll') { const gy = w.ry(o.x); return [o.x - 200, gy - 180, o.x + o.r + 80, w.ry(o.x + o.r + 80) + 22]; } // (round 26: round the thing itself; it has no heap)
+    const gy = w.ry(o.x); return [o.x - 180, gy - (o.look === 'jet' ? 200 : o.hh + 60), o.x + 180, w.ry(o.x + 180) + 16]; }
   if (type === 'ramp') { const x1 = o.lipX + 700; return [o.top.x - 160, Math.min(o.top.y, o.lipY) - 230, x1, w.ry(x1) + 20]; }
   let top = Infinity; let bot = -Infinity; for (let x = o.x0; x <= o.x1; x += 40) { top = Math.min(top, structTop(o, x)); bot = Math.max(bot, w.ry(x) + 20); } return [o.x0, top - 20, o.x1, bot]; }
 function refColors(type, o) { // draws the object once on a scratch canvas through a context that records every fill and stroke style
@@ -907,7 +940,7 @@ function layoutAudit(seed, toX, biome) {
   // (round 19) the new hazard kinds: attached by construction (posts, trunks, the cave roof, piles, basins, cracks); never in
   // or over a hole or on a lip, nothing else inside their span, a rolling one's whole run clear (no hole, hazard, rideable)
   for (const o of w.haz2) {
-    const a = o.fam === 'roll' ? o.x0 - o.D : o.fam === 'over' ? o.x0 : o.giant ? o.x0 - (o.fam === 'cross' ? 60 : 0) : o.x - o.ww; const b = o.fam === 'roll' ? o.meet + 300 : o.fam === 'over' ? o.x1 : o.giant ? o.x1 + 60 : o.x + o.ww;
+    const a = o.fam === 'roll' ? o.x0 - 100 : o.fam === 'over' ? o.x0 : o.giant ? o.x0 - (o.fam === 'cross' ? 60 : 0) : o.x - o.ww; const b = o.fam === 'roll' ? o.meet + 300 : o.fam === 'over' ? o.x1 : o.giant ? o.x1 + 60 : o.x + o.ww;
     if (w.gaps.some((g) => g.x1 > a - 40 && g.x0 < b + 40)) add('new hazard at a hole or lip', a, o.kind);
     if (w.obs.some((q) => q.x + q.w / 2 > a - 30 && q.x - q.w / 2 < b + 30)) add('new hazard with another inside it', a, o.kind);
     const at = (q) => (q.fam === 'roll' ? q.meet : q.fam === 'chase' ? q.xs : q.x); if (w.haz2.some((q) => q !== o && at(q) > a - 30 && at(q) < b + 30)) add('new hazards overlapping', a, o.kind);

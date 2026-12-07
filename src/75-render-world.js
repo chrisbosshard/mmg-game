@@ -97,7 +97,7 @@ function propSrc(kind, x, seed) {
 }
 function propImg(kind, x, h, seed) {
   const src = propSrc(kind, x, seed); if (!src) return null;
-  const px = Math.max(8, h * cam.s * DPR); return Art.get(src, Math.ceil(Math.pow(2, Math.ceil(Math.log2(px) * 4) / 4))); // geometric buckets (19 %), drawn scaled down: few re-rasters while the camera zooms
+  const px = Math.max(8, h * cam.s * DPR); const sz = Math.ceil(Math.pow(2, Math.ceil(Math.log2(px) * 4) / 4)); return PROP_TINT ? Art.get(src, sz, PROP_TINT.rgb, PROP_TINT.a, true) : Art.get(src, sz); // geometric buckets (19 %), drawn scaled down: few re-rasters while the camera zooms
 }
 
 /* ---------------- terrain ---------------- */
@@ -252,7 +252,8 @@ function drawTerrainTiles(x0, x1, yBot, s) {
    terrain tiles. wlDraw(owner, sig, P, paint): `paint` draws the thing in world coordinates with the global ctx; it runs
    once against a recorder that only notes where it draws (per 400-px tile column, so each tile's canvas is just as tall
    as what is in it), then once per tile into that tile's canvas, and after that the tiles are blitted. Re-rendered when
-   the tile scale moves (stale tiles: WL.budget per frame), when artwork arrives (Art.stats) or `sig` changes; not
+   the tile scale moves (stale tiles: WL.budget per frame), when a picture it uses arrives or gets a new size (round 26:
+   the sources its painting asked about, and their change counts Art.ver; before, any picture arriving anywhere) or `sig` changes; not
    used while the palette is moving at a biome boundary (wlDraw returns false: the caller draws directly). Tiles abut
    exactly (the source rectangle leaves out the 1 px border): Chromium does not anti-alias the edges of an upright
    image, so every pixel is drawn once, translucent drawings included. WLPART: 0 everything (direct), 1 the static part
@@ -314,16 +315,18 @@ function wlRender(c, t, i, yb, paint, pal) {
   const cv = t.c; cv.width = Math.ceil(sw) + 2; cv.height = ch; const g = cv.getContext('2d', WL.soft ? { willReadFrequently: true } : undefined);
   for (const key of WL_STATE) g[key] = ctx[key];
   g.setTransform(k, 0, 0, k, 1 - i * TW * k, -top * k);
-  const saved = ctx; const part = WLPART; ctx = g; WLPART = 1; try { paint(); } finally { ctx = saved; WLPART = part; }
+  const saved = ctx; const part = WLPART; const tr = Art.track = new Set(); ctx = g; WLPART = 1; try { paint(); } finally { ctx = saved; WLPART = part; Art.track = null; }
+  if (tr.size) { if (!c.deps) c.deps = []; for (const q of tr) if (!c.deps.includes(q)) { c.deps.push(q); c.av += Art.ver(q); } } // a source only this tile's painting asked about
   t.ts = ts; t.k = k; t.top = top; t.sw = sw; t.ver = c.ver; t.pal = pal; t.dpr = DPR; WL.renders++; return t;
 }
 function wlDraw(o, sig, P, paint) {
   const bl = Backdrop.blend; if (!WL.on || WLPART !== 0 || !bl || P !== BIOME[bl.A].P || !(TT.ts > 0)) return false;
-  const art = Art.stats.loaded + Art.stats.scaled + Art.stats.failed; let c = o._wl;
-  if (!c || c.sig !== sig || c.art !== art || c.world !== world) {
-    const rec = wlRec(WL.TW); const saved = ctx; const part = WLPART; ctx = rec.ctx; WLPART = 1; try { paint(); } catch (e) { rec.bad = true; } finally { ctx = saved; WLPART = part; }
+  let c = o._wl; let av = 0; if (c && c.deps) for (let i = 0; i < c.deps.length; i++) av += Art.ver(c.deps[i]);
+  if (!c || c.sig !== sig || c.av !== av || c.world !== world) {
+    const rec = wlRec(WL.TW); const saved = ctx; const part = WLPART; const tr = Art.track = new Set(); ctx = rec.ctx; WLPART = 1; try { paint(); } catch (e) { rec.bad = true; } finally { ctx = saved; WLPART = part; Art.track = null; }
     if (!c) c = o._wl = { tiles: new Map(), ver: 0 };
-    c.sig = sig; c.art = art; c.world = world; c.B = rec.B; c.pad = rec.pad; c.bad = rec.bad; c.ver++;
+    c.deps = tr.size ? Array.from(tr) : null; av = 0; if (c.deps) for (let i = 0; i < c.deps.length; i++) av += Art.ver(c.deps[i]);
+    c.sig = sig; c.av = av; c.world = world; c.B = rec.B; c.pad = rec.pad; c.bad = rec.bad; c.ver++;
   }
   if (c.bad) return false;
   WL.owners.add(o); c.used = WL.frame;
@@ -373,18 +376,8 @@ function sprite(key, hw, hh, paint) {
   return q;
 }
 function drawSprite(q, x, y, sc) { ctx.drawImage(q.c, x - q.hw * sc, y - q.hh * sc, 2 * q.hw * sc, 2 * q.hh * sc); }
-// small marks on the snow so the ground visibly moves at speed
-function drawSurfaceMarks(P, x0, x1, s) {
-  const w = world; const step = 38; const i0 = Math.floor(x0 / step); const i1 = Math.ceil(x1 / step);
-  const shadeC = rgbStr(mixRgb(P.snowTop, P.body, 0.45), 0.7); const hiC = rgbStr(P.snowHi, 0.9);
-  for (let i = i0; i <= i1; i++) {
-    const hsh = hash(i * 1.37); if (hsh > 0.55) continue; const x = i * step + hash(i * 2.1) * step;
-    if (w.inGap(x)) continue; const y = w.ry(x); const m = w.slope(x);
-    if (hsh < 0.25) { ctx.strokeStyle = shadeC; ctx.lineWidth = 1.6 / s; const d = 4 + hash(i * 3.3) * 9; const L = 10 + hash(i * 4.4) * 22; ctx.beginPath(); ctx.moveTo(x, y + d); ctx.lineTo(x + L, y + d + L * m); ctx.stroke(); }
-    else if (hsh < 0.4) { ctx.fillStyle = hiC; ctx.fillRect(x, y + 2 + hash(i) * 8, 2.4 / s + 1, 2.4 / s + 1); }
-    else { ctx.fillStyle = shadeC; ctx.beginPath(); ctx.ellipse(x, y + 1, 6 + hash(i * 5) * 6, 1.8, Math.atan(m), 0, TAU); ctx.fill(); }
-  }
-}
+// (round 26) drawSurfaceMarks (ovals, strokes and specks on the snow) was never called since round 25 and is removed: the
+// only marks drawn on the ground were the shoreline connector's (drawConnectorFX), which now read as snow
 /* ---------------- terrain breaks ----------------
  * We look at the slope from the front-left and slightly above: the body fill is the hill's front face and the snow band
  * its top surface (the ride line is the back edge, the band's lower edge the front edge). That is all the depth there
@@ -667,24 +660,25 @@ function drawLoop(p, P, t) {
   const glowA = 0.4 + 0.2 * Math.sin(t * 3);
   if (!wlDraw(p, p.ox + '|' + p.drift, P, frame)) frame();
   ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = glowA; if (!wlDraw(p.wlG || (p.wlG = {}), p.ox + '|' + p.drift, P, () => line(1))) { ctx.globalAlpha = 1; line(glowA); } ctx.restore();
-  p.at(p.topS, TMP); const rx = TMP.x + TMP.ty * 30; const ry = TMP.y - TMP.tx * 30;
-  const done = R && R.att && R.att.p === p && R.att.tapped; const pulse = 1 + 0.08 * Math.sin(t * 8);
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  const gl = ctx.createRadialGradient(rx, ry, 10, rx, ry, 62); gl.addColorStop(0, 'rgba(255,207,90,0)'); gl.addColorStop(0.7, `rgba(255,138,31,${done ? 0.6 : 0.3})`); gl.addColorStop(1, 'rgba(255,207,90,0)');
-  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(rx, ry, 62, 0, TAU); ctx.fill(); ctx.restore();
-  ctx.strokeStyle = done ? '#fff1c4' : RIDE; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(rx, ry, 40 * pulse, 0, TAU); ctx.stroke();
-  ctx.fillStyle = RIDE; ctx.font = "500 20px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if (!done) ctx.fillText('TAP', rx, ry);
 }
 /* ---------------- decor, ceiling, connectors, vents ---------------- */
 // decor never stands on the riding line: it stands just behind the snow edge (only its foot hidden by the
 // terrain, drawn after it), smaller and hazed
-const DECOR_SINK = 8; const DECOR_SCALE = 0.82; const LAMP_SINK = 6; // lamp posts: full height, ~2.2x rider, just behind the snow edge
+// (round 26) The back plane. Nothing harmless stands on the riding line looking like a thing to jump: harmless standing
+// pieces are drawn before the terrain (the snow edge covers their feet), smaller, sunk, and tinted towards their scene's
+// haze (baked into the scaled drawing, Art.get), so they sit with the backdrop; real obstacles keep their rim, outline and
+// full contrast. Pieces of obstacle size (marker, cairn, urn, bush, stones, Barcelona's shrubs and pots) are set back most.
+// Vienna's tall topiary is not placed along the track at all: it shares its shape with the topiary obstacle.
+const SMALL_DECOR = new Set(['marker', 'cairn', 'urn', 'bush', 'stones']);
+function decorPlane(d) { const k = d.kind; if (k === 'lamp') return { sink: 8, scale: 0.9, haze: 0.34 }; if (SMALL_DECOR.has(k) || (k === 'palm' && d.seed < 0.3)) return { sink: 12, scale: 0.7, haze: 0.5 }; return { sink: 10, scale: 0.82, haze: k === 'spire' ? 0.5 : 0.38 }; } // (the gorge's rock spires are made of the boulder obstacle's rock: paler)
+const backTone = (P, rgb, k) => rgbStr(mixRgb(rgb, P.haze, k == null ? 0.4 : k)); // a code-drawn back-plane piece's colour
+let PROP_TINT = null; // { rgb, a }: while set, propImg returns the drawing tinted towards rgb by a
 const STANDING_DECOR = new Set(['lamp', 'marker', 'cairn', 'urn', 'bush', 'stones', 'pine', 'pineSnow', 'birch', 'palm', 'topiaryTall', 'crystalTree', 'mast', 'spire', 'fumarole']);
 function drawDecor(d, P, t) {
   if (STANDING_DECOR.has(d.kind)) {
-    const lamp = d.kind === 'lamp'; const sink = lamp ? LAMP_SINK : DECOR_SINK; const sc = lamp ? 1 : DECOR_SCALE;
-    const gy = world.ry(d.x); ctx.save(); ctx.globalAlpha = lamp ? 0.88 : 0.72; ctx.translate(d.x, gy + sink); ctx.scale(sc, sc); ctx.translate(-d.x, -gy);
-    drawDecorShape(d, P, t); ctx.restore(); return;
+    const pl = decorPlane(d); const gy = world.ry(d.x); const b = BIOME[world.biomeAt(d.x)];
+    ctx.save(); ctx.globalAlpha = 0.9; ctx.translate(d.x, gy + pl.sink); ctx.scale(pl.scale, pl.scale); ctx.translate(-d.x, -gy);
+    PROP_TINT = b ? { rgb: b.P.haze, a: pl.haze } : null; try { drawDecorShape(d, P, t); } finally { PROP_TINT = null; } ctx.restore(); return;
   }
   drawDecorShape(d, P, t);
 }
@@ -788,9 +782,15 @@ function drawPad(q, P, t) {
 }
 // a speed gate: the scene's own prop as its post behind the snow edge, a ring over the ride line that glows when the
 // rider is fast enough, gold once lit, faint red once missed
+// (round 26) a speed gate's post is harmless: it stands on the back plane (before the terrain, at its own ground height,
+// smaller, hazed). Vienna's garden gates have no post: the tall topiary shares its shape with the topiary obstacle
+function drawGatePost(q, P, t) {
+  if (q.theme !== 'aurora' && q.theme !== 'slalom') return; const px = q.x + 54; const ph = (q.theme === 'aurora' ? 70 : 130) * 0.78; const gy = world.ry(px); const b = BIOME[world.biomeAt(q.x)];
+  PROP_TINT = b ? { rgb: b.P.haze, a: 0.48 } : null; const img = propImg(q.theme === 'aurora' ? 'cairn' : 'marker', q.x, ph, 0.4); PROP_TINT = null;
+  if (img) { const iw = ph * img.width / img.height; ctx.drawImage(img, px - iw / 2, gy - ph + 12, iw, ph); }
+}
 function drawGate(q, P, t) {
-  const w = world; const gy = w.ry(q.x); const src = q.theme === 'aurora' ? 'cairn' : q.theme === 'slalom' ? 'marker' : 'topiaryTall'; const ph = q.theme === 'aurora' ? 70 : q.theme === 'slalom' ? 130 : 120;
-  const img = propImg(src, q.x, ph, 0.4); if (img) { const iw = ph * img.width / img.height; ctx.save(); ctx.globalAlpha = 0.85; ctx.drawImage(img, q.x + 54 - iw / 2, gy - ph + 8, iw, ph); ctx.restore(); }
+  const w = world; const gy = w.ry(q.x);
   const v = R ? (R.att ? R.att.v : R.grounded ? R.s : R.vx) : 0; const near = R && q.x - R.x > -20 && q.x - R.x < 900 && !q.passed;
   const col = q.lit ? [255, 207, 90] : q.missed ? [255, 120, 110] : near && v >= q.need ? [140, 255, 190] : [235, 245, 255];
   const a = q.lit ? 0.95 : q.missed ? 0.35 : near && v >= q.need ? 0.75 + 0.2 * Math.sin(t * 12) : 0.45;
@@ -825,8 +825,11 @@ function drawConnectorFX(P, x0, x1, top, yBot) {
       const gy = world.ry(c.x); const gr = ctx.createRadialGradient(c.x, gy - 40, 40, c.x, gy - 40, 900); gr.addColorStop(0, rgbStr(P.fog, 0.55)); gr.addColorStop(1, rgbStr(P.fog, 0));
       ctx.fillStyle = gr; ctx.fillRect(c.x - 900, gy - 940, 1800, 1800);
     } else if (c.type === 'shore') {
-      ctx.fillStyle = rgbStr(mixRgb(P.body, P.snowTop, 0.3)); for (let i = 0; i < 26; i++) { const x = c.x - 650 + i * 52 + hash(i) * 20; ctx.beginPath(); ctx.ellipse(x, world.ry(x) + 10 + hash(i * 3) * 18, 8 + hash(i * 5) * 8, 4, 0, 0, TAU); ctx.fill(); }
-      ctx.fillStyle = rgbStr(P.dark); for (let i = 0; i < 4; i++) { const x = c.x - 300 + i * 220; const gy = world.ry(x); ctx.fillRect(x - 5, gy - 26, 10, 34); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(x - 6, gy - 29, 12, 4); ctx.fillStyle = rgbStr(P.dark); }
+      // (round 26) the shoreline: no dark oval "pebbles" in the snow band and no mooring posts any more (the posts were short
+      // dark posts on the riding line, the ovals read as stones or holes). What marks the shore now is snow: thin, short,
+      // light wind ripples in the band (lighter than the band, low contrast), along the slope
+      ctx.strokeStyle = rgbStr(P.snowHi, 0.42); ctx.lineWidth = Math.max(1, 1.3 / ((cam && cam.s) || 1)); ctx.lineCap = 'round'; ctx.beginPath();
+      for (let i = 0; i < 26; i++) { const x = c.x - 650 + i * 52 + hash(i) * 20; const d = 7 + hash(i * 3) * 11; const L = 14 + hash(i * 5) * 18; ctx.moveTo(x, world.ry(x) + d); ctx.lineTo(x + L, world.ry(x + L) + d); } ctx.stroke();
     }
   }
 }
@@ -845,7 +848,11 @@ function drawStructure(d, P, t) {
     const w = world; ctx.fillStyle = rgbStr(mixRgb(P.water, P.snowHi, 0.35), 0.9); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, w.ry(x1)); ctx.lineTo(x1, w.ry(x1) + BAND - 4); ctx.lineTo(x0, y + BAND - 4); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = rgbStr(P.snowHi, 0.7); ctx.lineWidth = 1.5; ctx.beginPath(); for (let x = x0 + 40; x < x1 - 40; x += 90) { const yy = w.ry(x); const s2 = hash(x * 0.37 + d.seed * 9); ctx.moveTo(x, yy + 4); ctx.lineTo(x + 20 + s2 * 20, yy + 10 + s2 * 8); ctx.lineTo(x + 34 + s2 * 30, yy + 6); } ctx.stroke(); return;
   }
-  const st = d.style; const drop = d.drop; const xa = x0 + 30; const bot = (x) => y + 24 + (drop + 40) * clamp((x - xa) / (x1 - xa), 0, 1);
+  // (round 26) a built wall standing on the slope: the top is level, the foot runs along the hillside under it down to
+  // the landing snow (a thin line of snow lies against it), and the end is an upright pier from the top edge down into
+  // the landing snow (the terrain itself drops upright behind it: World.wallDrop). No piles hang under the quay
+  const st = d.style; const w = world; const xa = x0 + 30; const xe = x1 + WALL_FACE + 4; const yL = w.ry(xe); const drop = yL - y;
+  const bot = (x) => lerp(y + 22, yL + 4, clamp((x - xa) / (xe - xa), 0, 1));
   const cols = {
     stone: [mixRgb(P.mid, P.dark, 0.45), mixRgb(P.dark, [10, 10, 20], 0.2), mixRgb(P.snowTop, P.mid, 0.45)],
     balustrade: [mixRgb(P.snowTop, P.near, 0.45), mixRgb(P.near, P.dark, 0.4), mixRgb(P.snowTop, P.body, 0.15)],
@@ -854,22 +861,32 @@ function drawStructure(d, P, t) {
     logdeck: [[118, 92, 72], [78, 60, 48], [156, 126, 98]]
   }[st] || [P.mid, P.dark, P.snowTop];
   const [face, shadow, coping] = cols;
-  ctx.fillStyle = rgbStr(face); ctx.beginPath(); ctx.moveTo(xa, y + 16); ctx.lineTo(x1, y + 16); ctx.lineTo(x1, bot(x1)); ctx.lineTo(xa, bot(xa)); ctx.closePath(); ctx.fill();
-  ctx.save(); ctx.beginPath(); ctx.moveTo(xa, y + 16); ctx.lineTo(x1, y + 16); ctx.lineTo(x1, bot(x1)); ctx.lineTo(xa, bot(xa)); ctx.closePath(); ctx.clip();
+  const wedge = () => { ctx.beginPath(); ctx.moveTo(xa, y + 16); ctx.lineTo(xe, y + 16); ctx.lineTo(xe, bot(xe)); ctx.lineTo(xa, bot(xa)); ctx.closePath(); };
+  ctx.fillStyle = rgbStr(face); wedge(); ctx.fill();
+  ctx.save(); wedge(); ctx.clip();
   ctx.strokeStyle = rgbStr(shadow, 0.55); ctx.lineWidth = 1.5; ctx.beginPath();
   if (st === 'quay' || st === 'logdeck') {
-    for (let yy = y + 26; yy < y + drop + 60; yy += 12) { ctx.moveTo(xa, yy); ctx.lineTo(x1, yy); }
-    if (st === 'logdeck') { ctx.stroke(); ctx.fillStyle = rgbStr(coping); for (let yy = y + 30; yy < y + drop + 40; yy += 16) { ctx.beginPath(); ctx.arc(x1 - 7, yy, 6, 0, TAU); ctx.fill(); } }
+    for (let yy = y + 26; yy < yL + 8; yy += 12) { ctx.moveTo(xa, yy); ctx.lineTo(xe, yy); }
+    ctx.stroke();
+    if (st === 'quay') { ctx.fillStyle = rgbStr(shadow, 0.85); for (let x = xe - 96; x > xa + 40; x -= 96) ctx.fillRect(x - 4, y + 16, 8, bot(x) - y - 16); } // the quay's upright timbers stand on the slope (they end at the wall's foot)
+    else { ctx.fillStyle = rgbStr(shadow, 0.8); for (let x = xe - 150; x > xa + 60; x -= 150) for (let yy = y + 32; yy < bot(x) - 4; yy += 24) { ctx.beginPath(); ctx.arc(x, yy, 4.5, 0, TAU); ctx.fill(); } } // the crib's cross logs, seen end-on
   } else {
-    let row = 0; for (let yy = y + 30; yy < y + drop + 60; yy += 16, row++) { ctx.moveTo(xa, yy); ctx.lineTo(x1, yy); for (let x = xa + (row % 2) * 17; x < x1; x += 34) { ctx.moveTo(x, yy - 16); ctx.lineTo(x, yy); } }
+    let row = 0; for (let yy = y + 30; yy < yL + 8; yy += 16, row++) { ctx.moveTo(xa, yy); ctx.lineTo(xe, yy); for (let x = xa + (row % 2) * 17; x < xe; x += 34) { ctx.moveTo(x, yy - 16); ctx.lineTo(x, yy); } }
+    ctx.stroke();
   }
-  ctx.stroke(); ctx.restore();
-  if (st === 'mosaic') mosaicStrip(ctx, xa, y + 18, x1 - xa, 12, 1, d.seed * 10);
-  // coping along the top and the front wall face at the drop, with a snow cap over the edge
-  ctx.fillStyle = rgbStr(coping); ctx.fillRect(xa, y + 13, x1 - xa + 6, 6);
-  ctx.fillStyle = rgbStr(shadow); ctx.fillRect(x1 - 4, y + 8, 10, drop + 34);
-  if (st === 'quay') { ctx.fillStyle = rgbStr(shadow); for (let x = xa + 30; x < x1; x += 90) ctx.fillRect(x - 4, bot(x) - 4, 8, 60); }
-  ctx.fillStyle = rgbStr(P.snowTop); ctx.beginPath(); ctx.moveTo(x1 - 30, y + 1); ctx.quadraticCurveTo(x1 + 4, y - 3, x1 + 9, y + 8); ctx.quadraticCurveTo(x1 + 4, y + 13, x1 - 6, y + 10); ctx.lineTo(x1 - 30, y + 10); ctx.fill();
+  if (st === 'mosaic') mosaicStrip(ctx, xa, y + 18, x1 - xa - 6, 12, 1, d.seed * 10);
+  ctx.restore();
+  // the snow lying against the wall's foot, the coping along the top
+  if (drop < 0.4 * (xe - xa)) { ctx.fillStyle = rgbStr(mixRgb(P.snowTop, P.body, 0.18)); ctx.beginPath(); ctx.moveTo(xa - 40, y + 21); ctx.lineTo(xe, bot(xe) - 5); ctx.lineTo(xe, bot(xe) + 2); ctx.lineTo(xa - 40, y + 24); ctx.closePath(); ctx.fill(); } // (not under a tall, short wall such as the glass house's: a steep white line in the hillside reads as nothing)
+  ctx.fillStyle = rgbStr(coping); ctx.fillRect(xa, y + 13, xe - xa, 6);
+  // the end pier: upright from under the snow cap down into the landing snow, a cap stone, a little drift at its foot
+  const px = x1 - 8; const pw = xe - px;
+  ctx.fillStyle = rgbStr(shadow); ctx.fillRect(px, y + 8, pw, yL + 4 - (y + 8));
+  if (st === 'logdeck') { ctx.fillStyle = rgbStr(coping); for (let yy = y + 30; yy < yL - 4; yy += 16) { ctx.beginPath(); ctx.arc(px + pw / 2, yy, 6, 0, TAU); ctx.fill(); } }
+  else if (st === 'quay') { ctx.fillStyle = rgbStr(coping, 0.5); ctx.fillRect(px + 3, y + 20, 2, yL - y - 22); }
+  else { ctx.fillStyle = rgbStr(coping); ctx.fillRect(px - 3, y + 12, pw + 5, 7); ctx.fillStyle = rgbStr(face, 0.35); ctx.fillRect(px, y + 19, 3, yL - y - 17); }
+  ctx.fillStyle = rgbStr(P.snowTop); ctx.beginPath(); ctx.moveTo(xe - 1, yL - 9); ctx.quadraticCurveTo(xe + 8, yL + 2, xe + 26, w.ry(xe + 26) + 1); ctx.lineTo(xe - 1, yL + 3); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x1 - 34, y + 1); ctx.quadraticCurveTo(xe - 2, y - 3, xe + 3, y + 8); ctx.quadraticCurveTo(xe - 2, y + 13, x1 - 10, y + 10); ctx.lineTo(x1 - 34, y + 10); ctx.fill();
 }
 /* ---------------- hearts, upgrades, flags ---------------- */
 const glowSprites = {};
@@ -1066,6 +1083,8 @@ function drawWorld(P, alpha, t) {
   drawCeiling(P, x0, x1, top);
   if (!SKIP.has('decor')) for (let i = 0; i < w.decor.length; i++) { const d = w.decor[i]; if ((d.x1 || d.x) < x0 - 300 || d.x > x1 + 300) continue; drawDecor(d, P, t); }
   for (let i = 0; i < w.structs.length; i++) { const st = w.structs[i]; if (st.x1 < x0 - 200 || st.x0 > x1 + 200) continue; drawStruct(st, P, t); } // (round 18) behind the terrain: their feet stand in the snow
+  for (const q of w.ramps) if (q.x1 > x0 - 200 && q.x0 < x1 + 200) drawRampBack(q, P, t); // (round 26) a big jump's banners, poles and boards stand behind the snow edge
+  for (const q of w.gates) { if (q.x < x0 - 120 || q.x > x1 + 120) continue; drawGatePost(q, P, t); } // (round 26) and a speed gate's post
   for (let i = 0; i < w.paths.length; i++) { const p = w.paths[i]; if (p.bx1 + p.ox < x0 - 60 || p.bx0 + p.ox > x1 + 60) continue; if (preTerrain(p)) drawPath(p, P, t); }
   for (let i = 0; i < w.gaps.length; i++) { const g = w.gaps[i]; if (g.x1 < x0 || g.x0 > x1) continue; drawGapFill(g, P, yBot, t); } // (round 17) nothing else is drawn in a hole: the stream stones and the drifting floe are gone
   // natural hazards go behind the snow edge: drawn before the terrain so the snow lip covers their base
@@ -1077,7 +1096,7 @@ function drawWorld(P, alpha, t) {
   if (DBG.ghostLine) for (const g of w.gaps) if (g.kind === 'kick' && g.x1 > x0 && g.x0 < x1) { ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(g.x0 - 1 / cam.s, g.lipY, 2 / cam.s, 3000); } // the visual test's sensitivity check for its vertical-line check (2 screen px wide at any zoom, round 19)
   for (let i = 0; i < w.decor.length; i++) { const d = w.decor[i]; if ((d.kind === 'terrace' || d.kind === 'plaza' || d.kind === 'stairs' || d.kind === 'harbourIce' || d.kind === 'basaltFloor') && d.x1 > x0 - 50 && d.x < x1 + 50) { if (d.kind === 'plaza' || !wlDraw(d, 0, P, () => drawStructure(d, P, t))) drawStructure(d, P, t); } }
   for (const g of w.gaps) { if (g.kind === 'thinice' && !g.broken && g.x1 > x0 && g.x0 < x1) drawSnowBridge(g, P); }
-  for (const q of w.ramps) if (q.x1 > x0 - 200 && q.x0 < x1 + 200) drawRamp(q, P, t); // (round 19) the huge ramp's poles, banners and lines stand on the snow
+  for (const q of w.ramps) if (q.x1 > x0 - 200 && q.x0 < x1 + 200) drawRamp(q, P, t); // the lip's edge, the K-line and the Oslo tower: on the snow (round 26: the poles, banners and boards are behind it, drawRampBack)
   drawConnectorFX(P, x0, x1, top, yBot);
   for (let i = 0; i < w.boosts.length; i++) {
     const b = w.boosts[i]; if (b.x1 < x0 || b.x0 > x1) continue;
@@ -1088,7 +1107,7 @@ function drawWorld(P, alpha, t) {
   for (const q of w.gates) { if (q.x < x0 - 120 || q.x > x1 + 120) continue; drawGate(q, P, t); }
   for (let i = 0; i < w.paths.length; i++) { const p = w.paths[i]; if (p.bx1 < x0 - 60 || p.bx0 > x1 + 60) continue; if (!preTerrain(p)) drawPath(p, P, t); }
   for (let i = 0; i < w.vents.length; i++) { const v = w.vents[i]; if (v.x > x0 - 60 && v.x < x1 + 60) drawVent(v, P, t); }
-  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; const a = o.fam === 'roll' ? Math.min(o.x, o.x0) - 260 : o.fam === 'cross' ? o.x0 - 460 : (o.x0 != null ? o.x0 : o.x) - 260; const b = o.fam === 'roll' ? o.x + 80 : (o.x1 != null ? o.x1 : o.x) + 260; /* (round 21: the surroundings reach out) */ if (b < x0 || a > x1) continue; drawHz2(o, P, t); } // (round 19) the new hazard families
+  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; const a = o.fam === 'roll' ? o.x - 560 : o.fam === 'cross' ? o.x0 - 460 : (o.x0 != null ? o.x0 : o.x) - 260; const b = o.fam === 'roll' ? o.x + 80 : (o.x1 != null ? o.x1 : o.x) + 260; /* (round 21: the surroundings reach out) */ if (b < x0 || a > x1) continue; drawHz2(o, P, t); } // (round 19) the new hazard families
   for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (NATURAL.has(k.kind) || k.x < x0 - 60 || k.x > x1 + 60) continue; drawObstacle(k, w.ry(k.x), P, t); }
   for (let i = 0; i < w.items.length; i++) { const it = w.items[i]; if (it.taken || it.x < x0 - 60 || it.x > x1 + 60) continue; drawItem(it, t); }
   drawFlags(x0, x1, t);

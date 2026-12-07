@@ -54,7 +54,7 @@ not with the biome. Trick points get +0.25× per biome completed (up to ×4).
 | --- | --- |
 | Zurich Lakeside | benches and promenade rails to grind, bollards and rocks; **bench hop**, **rooftops** |
 | High Alps | crevasses, cliff drops with big air; **chairlift**, **slalom gates** |
-| Crystal Caverns | crystals and ice crevasses under the cave roof, the one giant ice loop (boost strip, apex tap ring); **crystal spring**, **ice arches** |
+| Crystal Caverns | crystals and ice crevasses under the cave roof, the one giant ice loop (boost strip; no tap at its top since round 26); **crystal spring**, **ice arches** |
 | Oslo Harbour | ice floes, jetties, the opera roof launch over the harbour; **boat hop**, **ski jump** |
 | Aurora Tundra | thin ice that breaks under a slow rider, aurora ribbons to ride; **aurora gates**, **icebound ship** |
 | Silver Birch Forest | stumps, streams, log bridges, a log deck; **log ramps**, **treetop walk** |
@@ -100,16 +100,16 @@ the ground under it.
 
 | Scene | Structure | Ride | Pro form |
 | --- | --- | --- | --- |
-| High Alps | Chairlift | A top station (hut, bullwheel) on a cliff-top platform, two towers (footing, tapered mast, crossarm, sheave train) down the valley, a lower station with an unloading platform. The haul cable runs bullwheel to bullwheel over every tower head and sags between them; chairs hang under it, evenly spaced. Jump onto the cable at the top station, grind it down the valley, drop off onto the unloading platform. | a sheave guard over every tower head: hop over each |
+| High Alps | Chairlift | A top station (the bullwheel in its steel frame; the code-drawn hut was removed in round 26) on a cliff-top platform, two towers (footing, tapered mast, crossarm, sheave train) down the valley, a lower station with an unloading platform. The haul cable runs bullwheel to bullwheel over every tower head and sags between them; chairs hang under it, evenly spaced. Jump onto the cable at the top station, grind it down the valley, drop off onto the unloading platform. | a sheave guard over every tower head: hop over each |
 | Zurich | Rooftops | A row of old-town houses stepping down a steep lane: ride the snowy ridges (a small step down at each party wall), off the last gable. | two alleys between houses to hop |
 | Crystal Caverns | Ice arches | A natural ice arcade on crystal pillars, from the crest across the drop and down to the cave floor. | an arch fallen in: hop between two pillars |
-| Oslo | Ski jump | The in-run on a steel trestle from the start hut on the crest, the take-off table, the landing hill with a K-line (blue): land past it. | the red K-line, farther: only a jump at the table edge reaches it |
+| Oslo | Ski jump | The in-run on a steel trestle from the crest (the code-drawn start hut was removed in round 26), the take-off table, the landing hill with a K-line (blue): land past it. | the red K-line, farther: only a jump at the table edge reaches it |
 | Aurora Tundra | Icebound ship | An old ship frozen fast at the edge of the ice shelf, its bow out over the lower ice on pressure ridges: ride the deck, fly off the bow. | a second wreck on a pressure ridge, a hop from the first one's bow |
 | Silver Birch | Treetop walk | Plank platforms round tall bare birch trunks, rope spans between them, a long stair-span down to the snow. | two spans missing: hop platform to platform |
 | Vienna | Glass house | A palm house below the upper terrace: an iron footbridge from the terrace onto its long glass roof, over the dome, off its far end. | two glass houses with a garden between them |
-| Red Rock Gorge | Mine trestle | A cart track on timber bents from the mine mouth on the crest across a side canyon, off the buffer stop. | two bents burnt out: hop the gaps |
+| Red Rock Gorge | Mine trestle | A cart track on timber bents from the crest (the code-drawn mine mouth was removed in round 26) across a side canyon, off the buffer stop. | two bents burnt out: hop the gaps |
 | Barcelona | Aqueduct | Stone arches on tall piers carried across the hillside, a mosaic band along the channel, off the end pier. | two arches fallen in |
-| Volcanic Coast | Steam pipeline | A clad steam pipe on steel stilts out of the geothermal plant on the crest, over expansion loops, down the lava slope, off the end cap. | cut at two valve houses: hop pipe to pipe |
+| Volcanic Coast | Steam pipeline | A clad steam pipe on steel stilts from a blind flange on the crest (the code-drawn plant, its stack and steam were removed in round 26), over expansion loops, down the lava slope, off the end cap. | cut at two valve houses: hop pipe to pipe |
 
 A census of generated worlds (round 18, `__mmgDebug.genWorld(...).chal`) counts a scene's challenges per visit: as the first
 scene 1.0–1.4, on later visits 1.0 (Zurich, Barcelona) to 1.16 (Volcanic Coast); about two thirds of them in their hard
@@ -174,9 +174,10 @@ The round-7 overhead hazards (branches, icicle blocks) are gone; round 19 brings
 **Readability rules.** Hazards (every biome, all standing on the ground) are dark silhouettes ~0.9–1.0× rider height (they grow a little late in a run) with
 a snow cap and a warm-red rim that pulses once they are within reaction distance; anything rideable (benches, rails,
 balustrades, logs, arches, ribbons) carries a scarf-orange edge strip; decor stands behind the slope's snow edge
-(base hidden, smaller, hazed; lamp posts at full height just behind the edge) and never on the riding line; only hearts and pick-ups glow gold. Upright man-made
+(round 26, the back plane: drawn before the terrain so the snow edge covers the foot, smaller, sunk and tinted towards the scene's haze, lamp posts too; pieces of obstacle size are set back most) and never on the riding line; only hearts and pick-ups glow gold. Upright man-made
 objects stand only on level ground: terraces held by a retaining wall (Zurich stone, Vienna balustrade, Oslo quay,
-Barcelona mosaic, a log deck in the forest) or short level plazas; natural hazards lie with the slope, their base
+Barcelona mosaic, a log deck in the forest; round 26: each ends in a clean upright end wall from its top edge down to the landing
+snow, no piles under it and no ground outside it, `World.wallDrop`) or short level plazas; natural hazards lie with the slope, their base
 under the snow lip. The first time a browser meets a hazard kind, a one-line hint says what to do.
 
 **Difficulty.** Something to do from the first second, a real hazard within ~4 s (one of each basic kind in Zurich). Hazard density,
@@ -187,13 +188,14 @@ simulated: a fast rider's full jump), so the perfect bot never meets an unreacta
 
 **Run-ending hazards (round 19).** Every scene has new kinds from at least two families, drawn in its look and attached to something visible:
 overhead pieces you ride under and must not jump into (Zurich girder, Alps lift rope, caverns stalactite, Oslo mooring line, tundra ice lintel,
-birch low limb, Vienna pergola, gorge overhang, Barcelona balcony); rolling ones that leave their heap 1.25 s ahead and roll at the rider, jumped
-like a ground hazard (once passed they break up in the snow) (Alps snowball, caverns ice ball, Oslo barrel, birch log, gorge boulder, volcanic lava bomb); timed ones that warn for 0.8 s
-and are live 0.9 s of every 2.4 s, passed while they rest or jumped (Vienna jet, Barcelona iron gate, volcanic lava spurt). None needs a tuck, a
+birch low limb, Vienna pergola, gorge overhang, Barcelona balcony); rolling ones (round 26: already rolling when they first come into view on any screen, set off `ROLL.view` = 4200 px ahead of the
+rider, no heap; ball and rider reach a planned meeting point together whatever the rider does), jumped
+like a ground hazard (once passed they are harmless, keep rolling, fall behind and are removed out of view) (Alps snowball, caverns ice ball, Oslo barrel, birch log, gorge boulder, volcanic lava bomb); timed ones that warn for 0.8 s
+and are live 0.9 s of every 2.4 s, passed while they rest or jumped (Vienna jet, volcanic lava spurt; Barcelona's swinging gate was removed in round 26, the scene keeps its balcony and its planters). None needs a tuck, a
 flip or a power-up. The first minute is unchanged; overhead kinds unlock at 3.0 km, rolling at 3.9 km, timed at 4.8 km, pairs at 6.5 km
 (≈ 2:10); a kind's first two meetings come alone, in the easy form, with calm around them and a hint the first time. With the Shield on, rolling kinds and
 the brittle overhead ones (stalactite, ice lintel, low limb, pergola, overhang) shatter ("Smash"); the iron ones and the ropes (girder, lift rope,
-mooring line, balcony) deflect the rider down under them, and a live jet, gate or spurt deflects him through ("Deflect"); the run goes on either way. Code: `src/57-hazards.js`.
+mooring line, balcony) deflect the rider down under them, and a live jet or spurt deflects him through ("Deflect"); the run goes on either way. Code: `src/57-hazards.js`.
 
 **Giant rollers (round 22).** Late in a run (from ~5.6 km) a ball two rider heights across, the scene's own roller kind
 scaled up, comes in two forms (src/58-giants.js). *Crossing*: it rolls down a chute from the hillside behind the track and
@@ -204,27 +206,46 @@ left edge while it is off screen) and smashes on a rock buttress after 3.2 s; ra
 plays scripted inputs against one (tests/mechanics.js, "scripted").
 
 **Delivered obstacle art (round 22).** With art/<scene>/obstacles.svg present, the delivered group is the obstacle: the code
-drawing adds only what the art does not bring (a hut, a hull, the cave roof, background trees, walls), bridge-like pieces get
+drawing adds only what the art does not bring (a hull, the cave roof, background trees, walls), bridge-like pieces get
 the art's own support mirrored at their left end, a 3-px stripe runs exactly along an overhead underside, every art piece gets
-a dark outline (~1.5 screen px), ropes a dark under-stroke, balls a non-rotating shade, a dark ring and a warm outer ring; the
-heap stays after its ball has gone. Art kinds must reach a contrast of 25 (others 20).
+a dark outline (~1.5 screen px), ropes a dark under-stroke, balls a non-rotating shade, a dark ring and a warm outer ring (the
+heaps the balls left are gone since round 26). Art kinds must reach a contrast of 25 (others 20).
 
 **Hazard look (round 21).** Every run-ending hazard speaks one danger language: a body darker and more saturated than the
 scenery, a thin bright rim on the side the rider comes from, red-and-dark warning stripes on the edge that hurts and a
 soft contact shadow; the old ground hazards get the shadow, a bright rim (a dark outline for light drawings) and their
 red glow. Each new kind is built into something that belongs where it stands (a footbridge with both abutments, lift
-pylons and their hut, a quay crane and a moored boat's mast, a real birch in the tree line, a run of pergola columns, a
-rock wall, a whole house front, an ice arch on two feet, a lower piece of cave roof; a cornice, log stack, barrel rack,
-scree chute or lava vent uphill of each rolling thing, which leaves a track; a real fountain, a gateway in a garden
-wall, a fissure field). `tests/contrast.js` (run by the audit) measures each kind against what is behind it in play.
+pylons, a quay crane and a moored boat's mast, a real birch in the tree line, a run of pergola columns, a
+rock wall, a whole house front, an ice arch on two feet, a lower piece of cave roof; a rolling thing
+leaves a track in the snow (the heaps uphill of them went in round 26); a real fountain, a fissure field). `tests/contrast.js` (run by the audit) measures each kind against what is behind it in play.
 Ordered artwork (`art/<scene>/obstacles.svg`, groups and positions in `art/obstacles-prompts.md`) is picked up by the
 build when it arrives: the hazards then take the art's dimensions and draw it as their core (balls rotating), with the
 surroundings and the danger language around it; without the file the code drawing stands in.
 
 **Set pieces (round 19).** Optional, fair when missed, with an easy and a Pro form, a hint and a callout: the Alps mega ramp (a long steep in-run,
-a tall curved kicker and a long flight over the valley; scored by air time), Barcelona awnings and birch fir tops (bounce from one to the next),
+a tall curved kicker and a long flight over the valley; scored by air time), the Barcelona awnings (bounce from one to the next; the birch fir tops were removed in round 26),
 the gorge wall ride (up a curved sandstone face to its top), the tundra ice bridge (falls away behind the rider) and the caverns ice tube (a
 speed strip inside a translucent tube). Code: `src/56-structures.js`.
+
+**Round 26, first milestone.** Removed: Barcelona's swinging gate, the tap at the top of the loop (a tap inside the loop
+does nothing and queues no jump), the birch fir tops, the code-drawn buildings at the start of the set pieces (lift hut,
+ski-jump hut and judges' tower, mine mouth, geothermal plant), the heaps of the rolling hazards, the mooring posts and
+pebbles of the shore connector (thin snow ripples instead). The banner gate, flags, masts and distance boards of the big
+jumps stand on the ground before the lip, each foot at its own ground height, drawn behind the snow edge
+(`rampPosts`, `drawRampBack`; `tests/visual.js` checks every foot). Harmless standing pieces are on the back plane
+(`decorPlane`); Vienna's tall topiary cones are no longer placed along the track (they share their shape with the
+topiary obstacle) and the cone row of its near backdrop is smaller and hazed.
+
+**Artwork loading (round 26).** Nothing is decoded on a frame: every size of a picture is made by `createImageBitmap`
+with the resize options (bitmaps from the fetched file, vectors from the loaded image, both off the main thread) and
+then only copied into its canvas; the alpha grid of the foreground pieces, the lit windows of the towns and the arch
+openings of a landmark are read from small bitmaps at load, never from a scaled GPU canvas (that read was the 0.5 s
+stall of round 25). The strips and foreground pieces of the next scene are scaled as soon as its files are in. A cached
+world drawing is made again only when a picture it uses changes (`Art.ver`), not when any picture arrives.
+A vector without a width and height of its own (most strips) makes an empty bitmap in Chromium, so it gets a copy with
+its natural size written in and `preserveAspectRatio="none"`: without that the whole-pixel size letterboxes the
+drawing and the strips of a plane no longer butt (seams). tests/backdrop.js compares both ways pixel by pixel.
+`debug.artBitmap: false` takes the old way (as does a browser whose `createImageBitmap` fails the check at boot).
 
 Biomes join through a connector that suits the pair: a ridge crest with a fog bank, a cave mouth, the forest
 thickening, or a shoreline (each with a feature of its own).

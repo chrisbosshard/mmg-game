@@ -60,7 +60,7 @@ function resetWorld(look, isDemo) {
     recordBest: 0, recordName: '', celebrated: false, pbShown: false, myBest: 0, over: false,
     seg: world.segAt(0), biomesDone: 0, chain: { pts: 0, n: 0, items: [] }, chainShowT: 0, callout: null,
     flags: [], lastControlT: 0,
-    stats: { biomes: [first], biomeT: { [first]: 0 }, connectors: [], loops: 0, perfectLoops: 0, banks: 0, banked: 0, chainsLost: 0, flagsPassed: 0, nearMisses: 0,
+    stats: { biomes: [first], biomeT: { [first]: 0 }, connectors: [], loops: 0, banks: 0, banked: 0, chainsLost: 0, flagsPassed: 0, nearMisses: 0,
       flips: 0, grabs: 0, grabFlips: 0, grinds: 0, grindKinds: {}, iceBreaks: 0, iceRuns: 0, steamLifts: 0, kickers: 0, cliffDrops: 0, gapsCleared: {}, smashes: 0,
       upgrades: {}, effects: { magnet: 0, shield: 0 },
       unfair: [], boosts: 0, hazardsMet: 0, hazardsPassed: 0, bigAirs: 0, bestAir: 0, firstLoopT: null,
@@ -133,15 +133,8 @@ function controlStep(r, dt) {
   r.brakeOn = brake && !r.crashed && r.grounded && !r.att;
   r.tuck = want && !Ctl.cancel && !r.brakeOn && !r.crashed && (r.grounded || (r.att && r.att.p.mode !== 'loop'));
 }
-function loopTap(r) {
-  const A = r.att; if (!A.tapped && A.s >= A.p.ringS0 && A.s <= A.p.ringS1) {
-    A.tapped = true; addChain(SCORE.perfectLoop, 'Perfect loop'); run.stats.perfectLoops++;
-    if (!demo) { popup('Perfect loop!', r.x, r.y - 60, '#ffcf5a'); Sound.chain(6); }
-    for (let i = 0; i < 18; i++) spawn(r.x, r.y, (Math.random() - 0.5) * 340, (Math.random() - 0.5) * 340, 0.7, 2.5, 'spark');
-  }
-}
-function onPress(r) { // a press: in the loop its tap; otherwise the hold starts (the race)
-  if (r.crashed) return; run.lastControlT = run.t; if (r.att && r.att.p.mode === 'loop') loopTap(r);
+function onPress(r) { // a press: the hold starts (the race); (round 26) in the loop a press does nothing, there is no tap at its top any more
+  if (r.crashed) return; run.lastControlT = run.t;
 }
 function onRelease(r) { // the release: the jump (Version 23)
   if (r.crashed || (r.att && r.att.p.mode === 'loop')) return;
@@ -378,13 +371,13 @@ function land(r, gy) {
 }
 function attach(r, p, s, v) {
   if (p.mode !== 'loop' && !p.bounce) v = Math.max(v, vMinAt(r.x) * 0.95); // (round 21) a braked rider takes a rail or a deck at no less than the speed it was built for
-  r.att = { p, s, v, tapped: false, dist: 0, t0: run ? run.t : 0 }; p.used = true;
+  r.att = { p, s, v, dist: 0, t0: run ? run.t : 0 }; p.used = true;
   r.grounded = false; r.angV = 0; r.coyote = 0;
   if (p.mode === 'loop') { if (run.stats.firstLoopT == null) run.stats.firstLoopT = Math.round(run.t * 10) / 10; if (!demo) Sound.whoosh(); }
 }
 const PATH_NAMES = { deck: 'Deck grind', liftCable: 'Cable ride', roof: 'Rooftop ride', iceArch: 'Ice arch ride', inrun: 'In-run', shipDeck: 'Deck ride', walkway: 'Walkway ride', glassRoof: 'Glass roof ride', aqueduct: 'Aqueduct ride', track: 'Track grind', pipe: 'Pipe grind', iceDeck: 'Ice bridge ride', tube: 'Tube ride', wallFace: 'Wall ride', rope: 'Rope bridge', slopeRail: 'Rail grind', bench: 'Bench grind', railing: 'Rail grind', balustrade: 'Balustrade grind', mosaic: 'Mosaic grind', gunwale: 'Deck grind', log: 'Log ride', arch: 'Arch ride', rockbridge: 'Rock bridge', aurora: 'Aurora ride' };
 function catchPath(r, p, s) {
-  if (p.bounce) { bounceOff(r, p); return; } // (round 19) an awning or a snow-laden fir top throws the rider on
+  if (p.bounce) { bounceOff(r, p); return; } // (round 19) an awning throws the rider on
   landingTricks(r, 0);
   const sp = Math.max(Math.hypot(r.vx, r.vy) * 0.85, 320);
   r.overGap = null; r.skiFrom = null; attach(r, p, s, sp); r.rot = 0; r.rotF = 0; r.airT = 0; r.squash = 0.15; r.grabT = 0;
@@ -595,7 +588,7 @@ function crashStep(r, dt) {
 }
 /* ---------------- first meeting with each hazard kind: a one-line hint (remembered per browser) ---------------- */
 const GORGE_KINDS = ['crevasse', 'canyon', 'lava', 'stream', 'floe', 'jetty', 'deck', 'quay', 'steps', 'harbour', 'inlet'];
-const HAZ_NAMES = { giantX: 'giant roller', giantC: 'giant roller', girder: 'girder', liftrope: 'lift rope', stalactite: 'icicles', mooringline: 'mooring line', icelintel: 'ice arch', lowbranch: 'branch', pergola: 'pergola', overhang: 'overhang', balcony: 'balcony', snowball: 'snowball', iceball: 'ice ball', barrel: 'barrel', rollinglog: 'rolling log', boulderRoll: 'boulder', lavabomb: 'lava bomb', jet: 'fountain jet', irongate: 'gate', lavaspurt: 'lava spurt', bollard: 'bollard', rock: 'rock', boulder: 'boulder', lavarock: 'lava rock', stump: 'stump', iceblock: 'ice block', crystal: 'crystal', mooring: 'mooring post', planter: 'planter', statue: 'statue', fountain: 'fountain', topiary: 'hedge', branch: 'branch', icicles: 'icicles', crevasse: 'crevasse', canyon: 'canyon', lava: 'glowing crack', stream: 'stream', floe: 'gap between the floes', jetty: 'gap in the jetty', deck: 'gap to the boat', quay: 'gap in the quay', steps: 'steps' };
+const HAZ_NAMES = { giantX: 'giant roller', giantC: 'giant roller', girder: 'girder', liftrope: 'lift rope', stalactite: 'icicles', mooringline: 'mooring line', icelintel: 'ice arch', lowbranch: 'branch', pergola: 'pergola', overhang: 'overhang', balcony: 'balcony', snowball: 'snowball', iceball: 'ice ball', barrel: 'barrel', rollinglog: 'rolling log', boulderRoll: 'boulder', lavabomb: 'lava bomb', jet: 'fountain jet', lavaspurt: 'lava spurt', bollard: 'bollard', rock: 'rock', boulder: 'boulder', lavarock: 'lava rock', stump: 'stump', iceblock: 'ice block', crystal: 'crystal', mooring: 'mooring post', planter: 'planter', statue: 'statue', fountain: 'fountain', topiary: 'hedge', branch: 'branch', icicles: 'icicles', crevasse: 'crevasse', canyon: 'canyon', lava: 'glowing crack', stream: 'stream', floe: 'gap between the floes', jetty: 'gap in the jetty', deck: 'gap to the boat', quay: 'gap in the quay', steps: 'steps' };
 let seenKinds = null;
 function firstMeetHint(h) {
   if (demo || !h.ref) return;
@@ -633,7 +626,7 @@ function fairness(r, w) {
   for (let i = 0; i < w.hz.length; i++) { const h = w.hz[i]; if (h.x1 >= r.x) break; if (!h.passedR) { h.passedR = true; run.stats.hazardsPassed++; run.lastHzT = run.t; } }
   for (let i = 0; i < w.hz.length; i++) {
     const h = w.hz[i]; if (h.seen || h.x1 < r.x) continue;
-    if (h.x - 20 > right) break;
+    if ((h.roll && !h.roll.smashed ? Math.min(h.x, h.roll.x - h.roll.r) : h.x) - 20 > right) break; // (round 26: a rolling thing counts as met when the thing itself rolls into view)
     h.seen = true; run.stats.hazardsMet++; { const mb = run.stats.metBy || (run.stats.metBy = {}); const k = h.ref && h.ref.kind ? h.ref.kind : h.type === 'gap' ? 'gap:' + (h.pat || '').split('.').pop() : h.type; mb[k] = (mb[k] || 0) + 1; } firstMeetHint(h); // (round 23) what each run met, by kind
     if (h.paired) continue;
     const al = actLead(h, v); if (al < 0) continue;
@@ -703,7 +696,7 @@ function pilotStep(r, w, dt) {
   const HP = humanProfile(); const flipsOn = !demo && (DBG.autopilot === true || (HP && HP.tricks > 0));
   const v = Math.max(300, r.att ? r.att.v : r.grounded ? r.s : Math.hypot(r.vx, r.vy));
   const P = Pilot;
-  if (r.att && r.att.p.mode === 'loop' && !r.att.tapped && (P.target || P.tapLeft > 0)) { P.target = null; P.tapLeft = 0; P.down = false; } // (round 23) a hold or tap carried into the loop let go of first, so the apex tap is a fresh press (it was missed when a hold ran on through the ring)
+  if (r.att && r.att.p.mode === 'loop' && (P.target || P.tapLeft > 0)) { P.target = null; P.tapLeft = 0; P.down = false; } // (round 26: nothing to tap in the loop; the bot lets go) (round 23) a hold or tap carried into the loop let go of first, so the apex tap is a fresh press (it was missed when a hold ran on through the ring)
   if (P.tapLeft > 0) { P.tapLeft--; P.down = P.tapLeft > 0; return; }
   const tap = (n) => { P.down = true; P.tapLeft = n || 2; P.target = null; };
   // 'tapper': plays like the safe bot but never holds Space (no tuck): every jump is a brief tap released where the hold would be
@@ -727,7 +720,7 @@ function pilotStep(r, w, dt) {
   }
   if (r.att) {
     P.rot = 0; const A = r.att; const p = A.p;
-    if (p.mode === 'loop') { P.down = !A.tapped && A.s > (p.ringS0 + p.ringS1) / 2 - 30 && A.s <= p.ringS1; return; }
+    if (p.mode === 'loop') { P.down = false; return; }
     P.down = false;
     const xe = p.bx1 + p.ox;
     if (DBG.autopilot === 'rails') return;
@@ -767,7 +760,7 @@ function pilotStep(r, w, dt) {
   P.plan = null; P.rot = 0;
   // grounded: next hazard or line ahead
   const shield = upKind() === 'shield'; // with the shield, ride straight through obstacles
-  let h = null; for (let i = 0; i < w.hz.length; i++) { const q = w.hz[i]; if (q.giant) continue; /* (handled above) */ if (q.x1 + 10 > r.x && !(q.type === 'obs' && (q.ref.smashed || shield))) { h = q; break; } }
+  let h = null; for (let i = 0; i < w.hz.length; i++) { const q = w.hz[i]; if (q.giant) continue; /* (handled above) */ if (q.x1 + 10 > r.x && !(q.type === 'obs' && (q.ref.smashed || q.ref.passed || shield))) { h = q; break; } }
   let off = 0; // human bots: a hazard exists for them only after it is in view and the reaction time has passed
   // (round 19) an overhead piece ahead: no jump that would still be in the air under it (the next ground hazard, if it comes
   // first, is jumped as usual: its landing zone ends before the overhead piece); debug.wrongHaz / a human bot's misjudgment:

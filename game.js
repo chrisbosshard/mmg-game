@@ -879,6 +879,27 @@ BiomeBag.prototype.shuffle = function () { const a = this.bag; for (let i = a.le
  * needed and pre-scaled (and haze-tinted) into offscreen canvases off the
  * frame path. Until an image is ready, or if it fails, the layer's
  * procedural painter is drawn instead.
+ *
+ * (round 26) Nothing is decoded on a frame. Every size of a picture is made
+ * by createImageBitmap with the resize options: a bitmap (webp) is decoded
+ * and scaled from its fetched file, a vector is rasterised from its loaded
+ * image, both off the main thread; the scaled canvas then only takes the
+ * finished bitmap. What the backdrop reads out of a picture (the coarse
+ * alpha grid of a foreground piece, the lit windows of a town, the arch
+ * openings of a landmark) is read from such small bitmaps on software
+ * canvases, at load, before the picture counts as loaded: never from a
+ * scaled GPU canvas (that read made the frame wait for the card to raster
+ * everything queued for it: the 0.5 s stalls of round 25). Chromium makes
+ * an empty bitmap of a vector that has no width and height of its own
+ * (most of the delivered strips: a viewBox only), so such a file gets a
+ * copy with its natural size written in (and stretched to fill it, as the
+ * browser draws the unsized file) as the bitmaps' source; tests/backdrop.js
+ * compares both ways pixel by pixel (__mmgDebug.artDiff).
+ * debug.artBitmap false: the old way (also taken where createImageBitmap
+ * is missing, refuses, or fails the check at boot, Art.selfCheck; there the
+ * image is at least img.decode()d at load).
+ * Each record counts its own changes (v): a cached world drawing is made
+ * again only when a picture it uses has changed (wlDraw), not when any has.
  * ==================================================================== */
 // traced SVG outlines (absolute M/L polylines with 1-unit steps) show stair steps when drawn large, as the
 // Zurich foreground tree does at full screen height: two passes of corner cutting (Chaikin) smooth them
@@ -939,37 +960,99 @@ function svgGroup(txt, id) {
   // sized in source units, so groups of one sheet keep their relative sizes and layer gaps are in source units
   return { vb, aspect: vb[2] / vb[3], svg: '<svg xmlns="http://www.w3.org/2000/svg" width="' + vb[2] + '" height="' + vb[3] + '" viewBox="' + vb.join(' ') + '">' + m[0] + '</svg>' };
 }
+// pixels of a w x h region of a bitmap, read on a small software canvas
+function bmpPixels(bmp, w, h, sx, sy) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, sx || 0, sy || 0, w, h, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; }
+// transparent runs along the bottom edge of a w x h bitmap (rows h-3 and h-1), as fractions of its width: a landmark's arch openings
+function bottomRuns(bmp, w, h) {
+  const rows = Math.min(3, h); const d = bmpPixels(bmp, w, rows, 0, h - rows); const runs = []; let s = -1;
+  for (let x = 0; x <= w; x++) { const open = x < w && d[x * 4 + 3] < 40 && d[(w * (rows - 1) + x) * 4 + 3] < 40; if (open && s < 0) s = x; if (!open && s >= 0) { if (x - s > w * 0.01) runs.push([s / w, x / w]); s = -1; } }
+  return runs;
+}
+const svgHasSize = (t) => { const m = t.match(/<svg\b[^>]*>/); return !!m && /\swidth="[\d.]+(px)?"/.test(m[0]) && /\sheight="[\d.]+(px)?"/.test(m[0]); };
+// (preserveAspectRatio none: the drawing fills its natural size exactly, as it does when the unsized file is drawn directly.
+// Without it the whole-pixel natural size letterboxes the viewBox: transparent margins, seams between the strips of a plane)
+const svgSized = (t, w, h) => t.replace(/<svg\b([^>]*)>/, (m, a) => '<svg' + a.replace(/\s(width|height|preserveAspectRatio)="[^"]*"/g, '') + ' width="' + w + '" height="' + h + '" preserveAspectRatio="none">');
 const Art = {
+  bmp: typeof createImageBitmap === 'function' && DBG.artBitmap !== false, // (round 26) sizes made off the main thread
+  // does this browser's createImageBitmap really scale a vector to the asked size? If not: the old way from here on
+  selfCheck() {
+    if (!this.bmp) return; const bad = () => { this.bmp = false; };
+    try {
+      const im = new Image(); im.onerror = bad;
+      im.onload = () => { try { createImageBitmap(im, { resizeWidth: 6, resizeHeight: 6 }).then((b) => { const fits = b.width === 6 && b.height === 6; const d = fits ? bmpPixels(b, 6, 6) : null; b.close(); if (!fits || d[87] < 200 || d[84] < 200) bad(); }, bad); } catch (e) { bad(); } };
+      im.src = URL.createObjectURL(new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="3" height="3" viewBox="0 0 3 3"><rect width="3" height="3" fill="#f00"/></svg>'], { type: 'image/svg+xml' }));
+    } catch (e) { bad(); }
+  },
+  track: null, // while a world drawing is recorded (wlDraw): the sources it asks about
+  recent: [], // the scenes asked for last (the current one and the next): the backdrop scales their strips ahead of time
   // hazard drawings of every biome are small sheets: fetched at boot, so their widths (hitboxes) are known when a world is built
   preloadProps() { BIOME_DEFS.forEach((b) => { for (const k in b.props) [].concat(b.props[k]).forEach((x) => this.load(x)); }); },
-  imgs: new Map(), // src -> { img, ok, failed, scaled: Map(key -> canvas), pending: Set, warm }
+  imgs: new Map(), // src -> { img, ok, failed, scaled: Map(key -> canvas), pending: Set, warm, blob (bitmaps: the fetched file), want, grid, v (counts its changes) }
   stats: { requested: 0, loaded: 0, failed: 0, scaled: 0, drawn: 0 },
   requestBiome(id) {
     const b = BIOME[id]; if (!b) return;
-    b.layers.forEach((L) => { L.srcs.forEach((x) => this.load(x)); });
-    b.foreground.forEach((L) => { L.srcs.forEach((x) => this.load(x, true)); }); // foreground SVGs: traced outlines smoothed
+    this.recent = this.recent.filter((q) => q !== id); this.recent.push(id); if (this.recent.length > 2) this.recent.shift();
+    b.layers.forEach((L) => { L.srcs.forEach((x) => this.load(x, false, { warm: !!(L.reflect || L.glow), open: L.mode === 'once' })); });
+    b.foreground.forEach((L) => { L.srcs.forEach((x) => this.load(x, true, { grid: true })); }); // foreground SVGs: traced outlines smoothed
     for (const k in b.props) [].concat(b.props[k]).forEach((x) => this.load(x));
   },
-  load(src, smooth) {
-    if (!src || this.imgs.has(src)) return;
-    const rec = { img: new Image(), ok: false, failed: false, scaled: new Map(), pending: new Set(), warm: null, svg: /\.svg(#|$)/i.test(src) };
+  // want: what the backdrop reads out of this picture ({ grid, warm, open }): made at load, off the frame
+  load(src, smooth, want) {
+    if (!src) return; const have = this.imgs.get(src); if (have) { if (want) for (const k in want) if (want[k]) have.want[k] = true; return; }
+    const rec = { img: new Image(), ok: false, failed: false, scaled: new Map(), pending: new Set(), warm: null, svg: /\.svg(#|$)/i.test(src), want: Object.assign({}, want), v: 0, blob: null, grid: null };
     this.imgs.set(src, rec); this.stats.requested++;
     rec.img.decoding = 'async';
-    rec.img.onload = () => { rec.ok = rec.img.naturalWidth > 0; if (rec.ok) this.stats.loaded++; else { rec.failed = true; this.stats.failed++; } };
-    rec.img.onerror = () => { rec.failed = true; this.stats.failed++; };
-    const hash = src.indexOf('#');
+    const fail = () => { if (!rec.failed) { rec.failed = true; this.stats.failed++; rec.v++; } };
+    const ready = () => { rec.ok = true; this.stats.loaded++; rec.v++; };
+    const prep = () => {
+      let p;
+      try { p = this.bmp ? Promise.all([rec.want.grid ? this.mkGrid(rec) : null, rec.want.warm ? this.mkWarm(rec) : null]) : typeof rec.img.decode === 'function' ? rec.img.decode() : Promise.resolve(); } catch (e) { p = Promise.resolve(); }
+      p.then(ready, ready);
+    };
+    rec.img.onload = () => {
+      if (!(rec.img.naturalWidth > 0)) { fail(); return; }
+      const t = rec.txt; rec.txt = null;
+      if (t && this.bmp) { // a vector without a size of its own: the copy with its natural size written in is what the bitmaps are made of
+        const u0 = rec.img.src; const pic = new Image(); pic.decoding = 'async'; pic.onerror = () => { rec.noBmp = true; prep(); };
+        pic.onload = () => { // the same natural size (it should be): the copy takes the first image's place, which is let go
+          if (pic.naturalWidth === rec.img.naturalWidth && pic.naturalHeight === rec.img.naturalHeight) { rec.img = pic; try { URL.revokeObjectURL(u0); } catch (e) { /* nothing held */ } } else rec.pic = pic;
+          prep();
+        };
+        pic.src = URL.createObjectURL(new Blob([svgSized(t, rec.img.naturalWidth, rec.img.naturalHeight)], { type: 'image/svg+xml' }));
+      } else prep();
+    };
+    rec.img.onerror = fail;
+    const hash = src.indexOf('#'); const canFetch = typeof fetch === 'function' && typeof URL.createObjectURL === 'function';
     if (hash > 0) { // one group of an SVG sheet, cropped to its outline
-      if (typeof fetch !== 'function' || typeof URL.createObjectURL !== 'function') { rec.failed = true; this.stats.failed++; return; }
+      if (!canFetch) { fail(); return; }
       fetch(src.slice(0, hash)).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })
-        .then((t) => { const g = svgGroup(t, src.slice(hash + 1)); if (!g) throw new Error('no group'); rec.aspect = g.aspect; rec.vb = g.vb; rec.img.src = URL.createObjectURL(new Blob([g.svg], { type: 'image/svg+xml' })); })
-        .catch(() => { rec.failed = true; this.stats.failed++; });
-    } else if (smooth && rec.svg && typeof fetch === 'function' && typeof URL.createObjectURL === 'function') {
+        .then((t) => { const g = svgGroup(t, src.slice(hash + 1)); if (!g) throw new Error('no group'); rec.aspect = g.aspect; rec.vb = g.vb; rec.v++; rec.img.src = URL.createObjectURL(new Blob([g.svg], { type: 'image/svg+xml' })); })
+        .catch(fail);
+    } else if (rec.svg && canFetch && (smooth || this.bmp)) { // (round 26: every vector is fetched as text, to see whether it has a size of its own)
       fetch(src).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })
-        .then((t) => { rec.img.src = URL.createObjectURL(new Blob([smoothSvgPaths(t)], { type: 'image/svg+xml' })); })
+        .then((t) => { if (smooth) t = smoothSvgPaths(t); if (!svgHasSize(t)) rec.txt = t; rec.img.src = URL.createObjectURL(new Blob([t], { type: 'image/svg+xml' })); })
+        .catch(() => { rec.noBmp = true; rec.img.src = src; });
+    } else if (!rec.svg && this.bmp && canFetch) { // a bitmap: its file is kept, every size is decoded and scaled from it off the main thread
+      fetch(src).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); })
+        .then((bl) => { rec.blob = bl; rec.img.src = URL.createObjectURL(bl); })
         .catch(() => { rec.img.src = src; });
     } else rec.img.src = src;
   },
-  rec(src) { const r = src ? this.imgs.get(src) : null; return r && r.ok ? r : null; },
+  // the picture at w x h as a bitmap, made off the main thread (a promise); null where the browser cannot
+  bitmap(rec, w, h, q) {
+    if (!this.bmp || rec.noBmp) return null;
+    try { return createImageBitmap(rec.blob || rec.pic || rec.img, { resizeWidth: w, resizeHeight: h, resizeQuality: q || 'low' }).then((b) => { if (b.width !== w || b.height !== h) { b.close(); throw new Error('size'); } return b; }); } catch (e) { return null; }
+  },
+  // coarse alpha grid (24 x 24) of a foreground piece: which parts of it are solid (fgSolid)
+  mkGrid(rec) {
+    if (rec.gridP) return rec.gridP; const n = 24; const p = this.bitmap(rec, n, n);
+    if (!p) rec.grid = { n, m: n, a: null }; /* (fgSolid then reads the scaled canvas, the old way) */
+    rec.gridP = !p ? Promise.resolve() : p.then((b) => { const d = bmpPixels(b, n, n); b.close(); const a = new Uint8Array(n * n); for (let i = 0; i < n * n; i++) a[i] = d[i * 4 + 3]; rec.grid = { n, m: n, a }; }).catch(() => { rec.grid = { n, m: n, a: null }; });
+    return rec.gridP;
+  },
+  grid(src) { const rec = this.rec(src); if (!rec) return null; if (!rec.grid && this.bmp) this.mkGrid(rec); return rec.grid; },
+  ver(src) { const r = src ? this.imgs.get(src) : null; return r ? r.v : 0; },
+  rec(src) { if (this.track && src) this.track.add(src); const r = src ? this.imgs.get(src) : null; return r && r.ok ? r : null; },
   // canvas of the image scaled to height h (device px), optionally tinted towards rgb `tint` by `ta`; null while not ready
   // stand: while a new size is being rasterised, return the latest canvas of another size (the caller draws it at its own size)
   get(src, h, tint, ta, stand, fade, fogCol, fog, fogFloor) { // fade: fraction of the height that fades out towards the bottom (mist at a trunk's foot); fog: mist of colour fogCol rising from the foot (baked in, so it costs nothing per frame)
@@ -979,18 +1062,24 @@ const Art = {
     const c = rec.scaled.get(key); if (c) return c;
     if (!rec.pending.has(key)) {
       rec.pending.add(key);
-      const job = () => {
+      // pic: the bitmap at w x h (decoded / rasterised and scaled off the main thread), or the image itself where the browser cannot
+      const paint = (pic, w, isBmp) => {
         try {
-          const w = Math.max(1, Math.round(rec.img.naturalWidth * h / rec.img.naturalHeight));
           const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-          const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(rec.img, 0, 0, w, h);
+          const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(pic, 0, 0, w, h);
+          if (isBmp && rec.want.open) cv._open = bottomRuns(pic, w, h); /* a landmark's arch openings (heroOpenings), read from the bitmap */
           if (ta > 0) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = rgbStr(tint, ta); g.fillRect(0, 0, w, h); }
           if (fog > 0) { g.globalCompositeOperation = 'source-atop'; const gr = g.createLinearGradient(0, h * 0.15, 0, h); gr.addColorStop(0, rgbStr(fogCol, 0)); gr.addColorStop(0.47, rgbStr(fogCol, fog * 0.35)); gr.addColorStop(0.79, rgbStr(fogCol, fog)); gr.addColorStop(1, rgbStr(fogCol, fogFloor ? 1 : fog + (1 - fog) * 0.82)); g.fillStyle = gr; g.fillRect(0, h * 0.15, w, h * 0.85); }
           if (fade > 0) { g.globalCompositeOperation = 'destination-out'; const gr = g.createLinearGradient(0, h * (1 - fade), 0, h); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)'); g.fillStyle = gr; g.fillRect(0, h * (1 - fade), w, h * fade); }
           if (rec.scaled.size > 5) rec.scaled.delete(rec.scaled.keys().next().value);
-          rec.scaled.set(key, cv); this.stats.scaled++; (this.stats.bySrc = this.stats.bySrc || {})[src] = (this.stats.bySrc[src] || 0) + 1;
-        } catch (e) { rec.failed = true; rec.ok = false; }
+          rec.scaled.set(key, cv); this.stats.scaled++; rec.v++; (this.stats.bySrc = this.stats.bySrc || {})[src] = (this.stats.bySrc[src] || 0) + 1;
+        } catch (e) { rec.failed = true; rec.ok = false; rec.v++; }
         rec.pending.delete(key);
+      };
+      const job = () => {
+        const w = Math.max(1, Math.round(rec.img.naturalWidth * h / rec.img.naturalHeight));
+        const p = this.bitmap(rec, w, h, 'high');
+        if (p) p.then((b) => { paint(b, w, true); b.close(); }, () => paint(rec.img, w, false)); else paint(rec.img, w, false);
       };
       if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(job, { timeout: 250 }); else setTimeout(job, 0);
     }
@@ -998,27 +1087,43 @@ const Art = {
     return null;
   },
   // columns of lit (warm) windows, as fractions of the image width, for lake reflections
+  // (round 26) made at load for the strips that glow or reflect (mkWarm), from a 600 px bitmap; null until it is there
   warm(src) {
     const rec = this.rec(src); if (!rec) return null; if (rec.warm) return rec.warm;
-    rec.warm = [];
+    if (this.bmp) { this.mkWarm(rec); return null; }
+    this.warmSync(rec); return rec.warm;
+  },
+  mkWarm(rec) {
+    if (rec.warmP) return rec.warmP;
+    const w = Math.min(600, rec.img.naturalWidth); const h = Math.max(1, Math.round(rec.img.naturalHeight * w / rec.img.naturalWidth)); const p = this.bitmap(rec, w, h);
+    rec.warmP = !p ? Promise.resolve().then(() => this.warmSync(rec)) : p.then((b) => { const d = bmpPixels(b, w, h); b.close(); this.warmScan(rec, d, w, h); }).catch(() => this.warmSync(rec));
+    return rec.warmP;
+  },
+  warmSync(rec) { // the old way: the image drawn into a software canvas (decodes it here and now)
     try {
       const w = Math.min(600, rec.img.naturalWidth); const h = Math.max(1, Math.round(rec.img.naturalHeight * w / rec.img.naturalWidth));
       const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(rec.img, 0, 0, w, h);
-      const d = g.getImageData(0, 0, w, h).data; const col = new Float32Array(w);
+      this.warmScan(rec, g.getImageData(0, 0, w, h).data, w, h);
+    } catch (e) { rec.warm = []; rec.glow = []; }
+  },
+  warmScan(rec, d, w, h) {
+    const warm = [];
+    try {
+      const col = new Float32Array(w);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (d[i + 3] > 200 && d[i] > 200 && d[i + 1] > 150 && d[i + 2] < 150 && d[i] - d[i + 2] > 80) col[x]++; }
       const pts = []; const cs = 14; // warm cells for bloom: { fx, fy, s }
       for (let cy = 0; cy < h; cy += cs) for (let cx = 0; cx < w; cx += cs) { let n = 0; for (let y = cy; y < Math.min(h, cy + cs); y++) for (let x = cx; x < Math.min(w, cx + cs); x++) { const i = (y * w + x) * 4; if (d[i + 3] > 200 && d[i] > 200 && d[i + 1] > 150 && d[i + 2] < 150 && d[i] - d[i + 2] > 80) n++; } if (n >= 6) pts.push({ fx: (cx + cs / 2) / w, fy: (cy + cs / 2) / h, s: Math.min(1, n / (cs * cs * 0.3)) }); }
       pts.sort((p1, p2) => p2.s - p1.s); rec.glow = pts.slice(0, 36);
-      let x = 0; while (x < w) { if (col[x] > 0) { let x1 = x; let s = 0; while (x1 < w && col[x1] > 0) { s += col[x1]; x1++; } rec.warm.push({ f: (x + x1) / 2 / w, s: Math.min(1, s / (h * 0.15)) }); x = x1; } else x++; }
-    } catch (e) { rec.warm = []; }
-    return rec.warm;
+      let x = 0; while (x < w) { if (col[x] > 0) { let x1 = x; let s = 0; while (x1 < w && col[x1] > 0) { s += col[x1]; x1++; } warm.push({ f: (x + x1) / 2 / w, s: Math.min(1, s / (h * 0.15)) }); x = x1; } else x++; }
+    } catch (e) { warm.length = 0; }
+    rec.warm = warm; if (!rec.glow) rec.glow = [];
   },
   glowPts(src) { const rec = this.rec(src); if (!rec) return null; if (!rec.warm) this.warm(src); return rec.glow || []; },
-  aspect(src) { const r = src ? this.imgs.get(src) : null; return r ? (r.aspect || (r.ok ? r.img.naturalWidth / r.img.naturalHeight : 0)) : 0; },
-  failed(src) { const rec = src ? this.imgs.get(src) : null; return !!(rec && rec.failed); }
+  aspect(src) { if (this.track && src) this.track.add(src); const r = src ? this.imgs.get(src) : null; return r ? (r.aspect || (r.ok ? r.img.naturalWidth / r.img.naturalHeight : 0)) : 0; },
+  failed(src) { if (this.track && src) this.track.add(src); const rec = src ? this.imgs.get(src) : null; return !!(rec && rec.failed); }
 };
 
-if (typeof window !== 'undefined') setTimeout(() => Art.preloadProps(), 0);
+if (typeof window !== 'undefined') { Art.selfCheck(); setTimeout(() => Art.preloadProps(), 0); }
 
 /* ---- src/50-world.js ---- */
 /* ======================================================================
@@ -1039,7 +1144,7 @@ const PHYS = {
 };
 // how much stronger a jump is at speed sp (1 up to jumpV / jumpTan ≈ 1040 px/s, then proportional, capped at jumpMax)
 const jumpScale = (sp) => clamp(sp * PHYS.jumpTan / PHYS.jumpV, 1, PHYS.jumpMax / PHYS.jumpV);
-const SCORE = { heart: 5, flip: 25, grab: 15, grabFlip: 20, perfect: 8, loop: 120, perfectLoop: 40, grindBase: 8, grindPerM: 1, gap: 10, nearMiss: 10, steam: 25, smash: 15, iceRun: 15, airPerS: 20, airPer100: 6, arc: 20, hop: 15, hopAll: 40, spring: 30 };
+const SCORE = { heart: 5, flip: 25, grab: 15, grabFlip: 20, perfect: 8, loop: 120, grindBase: 8, grindPerM: 1, gap: 10, nearMiss: 10, steam: 25, smash: 15, iceRun: 15, airPerS: 20, airPer100: 6, arc: 20, hop: 15, hopAll: 40, spring: 30 };
 SCORE.gate = 15; SCORE.gatesAll = 50; SCORE.ledge = 40; SCORE.pad = 15;
 const ROPE_DIP = 16; const ROPE_POP = 300; // the rope bridge: how far the planks give under the rider (px), the small flick off its end (px/s)
 // hazards stand on the ground (nothing hangs in the air); the visible part is ~0.9-1.0x rider height (~70 px)
@@ -1089,7 +1194,7 @@ function jumpReach(v, lipSlope, jv, drop) {
 
 /* ---------------- Path: everything the rider can attach to ----------------
  *   mode 'ride'  catch from above, ride to the end, a jump leaves it (rails, logs, arches, aurora)
- *   mode 'loop'  entered from the ground, ride through, a tap only matters at the apex ring */
+ *   mode 'loop'  entered from the ground, ride through, a tap does nothing in it (round 26: the apex ring is gone) */
 function Path(kind, mode, pts, extra) {
   this.kind = kind; this.mode = mode; this.pts = pts; this.ox = 0; this.used = false;
   const n = pts.length; this.cum = new Float64Array(n); this.ang = new Float64Array(n);
@@ -1746,12 +1851,18 @@ World.prototype.pSpan = function (c, kind, wid, arc, gapKind) {
 };
 // a terrace: the slope runs onto a short level platform held by a retaining wall, flush on the uphill side,
 // a wall face and a drop at the downhill end (a little air when leaving). Rideables stand on it in one line.
+// (round 26) wallDrop: the end of a built terrace. The snow comes down an almost upright face right under the edge
+// (WALL_FACE px wide, hidden by the wall's end pier) and then runs out to the same landing point as before. All of it
+// lies inside the 'kick' gap, where there is no ground for the rider, so the ride is as it was; only the picture
+// differs (before, the hillside bulged out 44 px beyond the wall's upright end)
+const WALL_FACE = 8;
+World.prototype.wallDrop = function (ex, y, drop, m) { this.addPt(ex + WALL_FACE, y + drop - (44 - WALL_FACE) * m, m); return this.addPt(ex + 44, y + drop, m); };
 World.prototype.terrace = function (c, style, items, lamps) {
   this.optStart(c, 0.2); this.straight(200, 0.2); this.run(110, 0.0);
   const a = this.last(); let len = 150; for (const it of items) len += it.len + 34; len += 70;
   const b = this.addPt(a.x + len, a.y, 0);
   const drop = 80 + c.rng() * 50; const ex = b.x;
-  this.addPt(ex + 44, b.y + drop, 0.55);
+  this.wallDrop(ex, b.y, drop, 0.55);
   this.gaps.push({ x0: ex, x1: ex + 44, lipY: b.y, landY: b.y + drop, kind: 'kick', depth: 900 });
   this.decor.push({ kind: 'terrace', style, x: a.x, x1: ex, y: a.y, drop, seed: c.rng() });
   let x = a.x + 150; const paths = [];
@@ -1881,7 +1992,7 @@ World.prototype.pBenchHop = function (c) {
   const sp = clamp(this.lipSpeed(a.x) * 0.97, c.vLow * 1.05, c.v * 0.92); const D = hopDist(sp, 0); const g = ++this.groupId; const xs = [];
   let x = a.x + 160; for (let i = 0; i < n; i++) { xs.push(x); x += len + Math.max(240, D - len * 0.42); }
   const ex = xs[n - 1] + len + 150; const b = this.addPt(ex, a.y, 0);
-  const drop = 80 + c.rng() * 50; this.addPt(ex + 44, b.y + drop, 0.55);
+  const drop = 80 + c.rng() * 50; this.wallDrop(ex, b.y, drop, 0.55);
   this.gaps.push({ x0: ex, x1: ex + 44, lipY: b.y, landY: b.y + drop, kind: 'kick', depth: 900 });
   this.decor.push({ kind: 'terrace', style: 'stone', x: a.x, x1: ex, y: a.y, drop, seed: c.rng() });
   xs.forEach((xa, i) => { const p = this.hopRail(xa, xa + len, lift, 'bench', { g, i, n, id: 'benchHop', name: hard ? 'Pro bench hop' : 'Bench hop', hard }); this.heartsOnPath(p, 56, 34);
@@ -1998,7 +2109,7 @@ World.prototype.pHopRow = function (c, theme) {
   const sp = clamp(this.lipSpeed(a.x) * 0.97, c.vLow * 1.05, c.v * 0.92); const units = []; let x = a.x + 200; let prev = 0;
   for (let i = 0; i < n; i++) { const lift = lifts[i % lifts.length]; if (i > 0) x += Math.max(200, hopDist(sp, prev - lift) - len0 * 0.45); units.push({ x, lift }); x += len0; prev = lift; }
   const ex = x + 220; this.addPt(ex, a.y, 0);
-  if (theme === 'snake') { const drop = 70 + c.rng() * 40; this.addPt(ex + 44, a.y + drop, 0.5); this.gaps.push({ x0: ex, x1: ex + 44, lipY: a.y, landY: a.y + drop, kind: 'kick', depth: 900 }); this.decor.push({ kind: 'terrace', style: 'mosaic', x: a.x, x1: ex, y: a.y, drop, seed: c.rng() }); }
+  if (theme === 'snake') { const drop = 70 + c.rng() * 40; this.wallDrop(ex, a.y, drop, 0.5); this.gaps.push({ x0: ex, x1: ex + 44, lipY: a.y, landY: a.y + drop, kind: 'kick', depth: 900 }); this.decor.push({ kind: 'terrace', style: 'mosaic', x: a.x, x1: ex, y: a.y, drop, seed: c.rng() }); }
   else this.decor.push({ kind: 'basaltFloor', x: a.x, x1: ex, y: a.y, seed: c.rng() });
   units.forEach((u, i) => { const q = this.hopRail(u.x, u.x + len0, u.lift, theme === 'snake' ? 'mosaic' : 'column', { g, i, n, id, name: name.charAt(0).toUpperCase() + name.slice(1), hard }, theme === 'snake' ? null : { preTerrain: true, seed: c.rng() }); this.heartsOnPath(q, 52, 34);
     if (i < n - 1) this.ballisticHearts(u.x + len0, a.y - u.lift, sp, -PHYS.jumpV * jumpScale(sp), 5, 0.11); });
@@ -2039,7 +2150,7 @@ World.prototype.pLoop = function (c) {
   for (let x = loopEnd + 7; x <= loopEnd + 70; x += 7) pts.push({ x, y: ye });
   const path = new Path('loop', 'loop', pts, { R, N: 1, xe, ye, drift, entryX: xe - 70 });
   const sTop = path.cum[Math.round(10 + steps / 2)];
-  path.ringS0 = sTop - R * 0.7; path.ringS1 = sTop + R * 0.3; path.topS = sTop;
+  path.topS = sTop; // (round 26: the tap ring at the top is gone; the top is still known for the camera shots)
   this.paths.push(path); this.loopsBuilt++;
   const gid = ++this.groupId; for (let k = 1; k < 14; k++) this.hearts.push({ kind: 'path', p: path, s: path.cum[10] + (path.len - path.cum[10] * 2) * k / 14, off: 36, g: gid, taken: false, x: 0 });
   this.heartLine(xe - 700, 8, 80, 30);
@@ -2172,7 +2283,7 @@ const PATTERNS = {
       CH('chain', 0.55, [BH[0], BH[1], BH[0]])],
     L: linesFor(BH, ['stream', { w0: 220, w1: 290, depth: 160 }], [CH('deckLine', 0.2, [RO, T('birch')])], [T('birch'), LOG_RAMPS]),
     B: [B_BOOST, B_CHUTE, B_PITCH],
-    S: [{ id: 'logBridge', diff: 0, f: (w, c) => w.pSpan(c, 'log', 380 + c.rng() * 160, 6, 'stream') }, { id: 'logRamps', diff: 0, f: LOG_RAMPS, chal: true }, { id: 'walkway', diff: 0, f: STRUCT('walkway'), chal: true }, { id: 'firTops', diff: 0, f: (w, c) => w.pBounce(c, 'firtop'), chal: true },
+    S: [{ id: 'logBridge', diff: 0, f: (w, c) => w.pSpan(c, 'log', 380 + c.rng() * 160, 6, 'stream') }, { id: 'logRamps', diff: 0, f: LOG_RAMPS, chal: true }, { id: 'walkway', diff: 0, f: STRUCT('walkway'), chal: true },
       { id: 'logDeck', diff: 0, f: T('birch') }]
   },
   vienna: {
@@ -2223,7 +2334,7 @@ for (const id in PATTERNS) { PATTERNS[id].A = bigFor(id); PATTERNS[id].CS = PATT
 // the scene's challenge for this visit: any of its challenges but the one it showed last time (round 18), evenly
 // (structures that leave the slope count twice: the user likes them, and the other challenges also come up inside lines)
 World.prototype.pickChal = function (lib) { const last = this.chalBy[this.cur.id]; const L = lib.CS.filter((q) => q.id !== last); const pool = L.length ? L : lib.CS; const wt = (q) => (q.id === 'megaRamp' || q.id === 'skiHill' ? (metresAt(this.last().x) < 2500 ? 0.01 : 6) : STRUCT_IDS.has(q.id) ? 2 : 1); /* (round 23: the big jumps in most Alps / Oslo visits, not in the first minute) */ /* (round 22: the huge ramp in most Alps visits) */ let r = this.rng() * pool.reduce((a, q) => a + wt(q), 0); let q = pool[pool.length - 1]; for (const p of pool) { r -= wt(p); if (r <= 0) { q = p; break; } } this.chalBy[this.cur.id] = q.id; return q; };
-const STRUCT_IDS = new Set(['skiHill', 'iceTube', 'iceBridge', 'firTops', 'wallRide', 'awnings', 'megaRamp', 'chairlift', 'rooftops', 'iceArch', 'skiJump', 'icebound', 'walkway', 'glasshouse', 'trestle', 'aqueduct', 'pipeline']);
+const STRUCT_IDS = new Set(['skiHill', 'iceTube', 'iceBridge', 'wallRide', 'awnings', 'megaRamp', 'chairlift', 'rooftops', 'iceArch', 'skiJump', 'icebound', 'walkway', 'glasshouse', 'trestle', 'aqueduct', 'pipeline']);
 
 /* ---------------- biome transitions ---------------- */
 World.prototype.transition = function () {
@@ -2283,7 +2394,7 @@ World.prototype.decorate = function (x0, x1, id, dens, con) {
     }
     const clearR = kind === 'lamp' ? 320 : kind === 'marker' || kind === 'cairn' || kind === 'urn' || kind === 'bush' || kind === 'stones' ? 500 : con ? 160 : 200; // all standing decor keeps clear of trip hazards
     const nearHaz = clearR > 0 && this.obs.some((o) => Math.abs(o.x - x) < clearR);
-    if (!nearHaz && this.decorClear(x, kind) && !this.overs.some((o) => x > o.x0 - 40 && x < o.x1 + 40)) { const d = { x, kind, h: 0.75 + r() * 0.6, seed: r() }; if (con || x < x1 - (DECOR_HALF[kind] || 30) - 90) this.decor.push(d); } // (round 18) clear of the pattern's end: the next pattern may start a rideable right there (same random draws either way)
+    if (!nearHaz && this.decorClear(x, kind) && !this.overs.some((o) => x > o.x0 - 40 && x < o.x1 + 40)) { const d = { x, kind, h: 0.75 + r() * 0.6, seed: r() }; if ((con || x < x1 - (DECOR_HALF[kind] || 30) - 90) && kind !== 'topiaryTall') this.decor.push(d); } // (round 26) Vienna's tall topiary cones are not placed along the track any more (the same shape as the topiary obstacle; the backdrop has its own cones): the random draws stay the same // (round 18) clear of the pattern's end: the next pattern may start a rideable right there (same random draws either way)
     x += (kind === 'lamp' ? gapX * 2.2 : gapX) / dens;
   }
 };
@@ -2382,7 +2493,7 @@ World.prototype.pHigh = function (c, def) {
   let total = head + Math.max(def.minLen, c.vr * def.secs); const breaks = [];
   if (hard && def.breaks) { const n = def.breaks + 1; const bw = def.bw; const Lp = Math.max(hopMax + 240, (total - (n - 1) * bw) / n, head + 300); total = n * Lp + (n - 1) * bw; for (let k = 1; k < n; k++) { const b0 = xa + k * Lp + (k - 1) * bw; breaks.push([b0, b0 + bw]); } }
   const xm = xa + total; // the end of the high part
-  if (def.wall) this.addPt(lip.x + 44, lip.y + D, Math.max(0.3, def.g)); else { this.addPt(lip.x + 40, lip.y + D * 0.4, 1.0); this.addPt(lip.x + 380, lip.y + D, Math.max(0.45, def.g + 0.25)); }
+  if (def.wall) this.wallDrop(lip.x, lip.y, D, Math.max(0.3, def.g)); else { this.addPt(lip.x + 40, lip.y + D * 0.4, 1.0); this.addPt(lip.x + 380, lip.y + D, Math.max(0.45, def.g + 0.25)); }
   this.gaps.push({ x0: lip.x, x1: lip.x + (def.wall ? 44 : 40), lip: true, lipY: lip.y, landY: lip.y + (def.wall ? D : D * 0.4), kind: 'kick', depth: 900 });
   if (def.wall) this.decor.push({ kind: 'terrace', style: def.wall, x: a.x - 160, x1: lip.x, y: lip.y, drop: D, seed: rng() }); else this.decor.push({ x: lip.x, kind: 'cliffEdge', y: lip.y, drop: D, dx: 380 });
   this.run(260, def.g);
@@ -2513,18 +2624,17 @@ STRUCT_DEFS.skiJump.post = (w, c, st) => {
 };
 World.prototype.pStruct = function (c, id) { const def = STRUCT_DEFS[id]; const st = this.pHigh(c, def); if (def.post) def.post(this, c, st); return st; };
 Object.assign(CHAL_TIPS, {
-  chairlift: 'Chairlift: jump onto the cable at the top station and ride it down the valley.',
+  chairlift: 'Chairlift: jump onto the cable at the top wheel and ride it down the valley.',
   rooftops: 'Rooftops: hop onto the first roof from the lane and ride the ridges down the old town.',
   iceArch: 'Ice arches: hop onto the arcade on the crest and ride it across the drop.',
-  skiJump: 'Ski jump: hop onto the in-run at the start hut. Jump at the table to pass the K-line.',
+  skiJump: 'Ski jump: hop onto the in-run at the top. Jump at the table to pass the K-line.',
   icebound: 'Icebound ship: hop onto the stern, ride the deck and fly off the bow.',
   walkway: 'Treetop walk: hop onto the walkway and ride it through the birch tops.',
   glasshouse: 'Glass house: hop onto the roof from the terrace and ride it over the dome.',
   aqueduct: 'Aqueduct: hop onto it at the top and ride the arches across the hillside.',
-  trestle: 'Mine trestle: hop onto the cart track at the mine mouth and ride it across the canyon.',
-  pipeline: 'Steam pipeline: hop onto the pipe at the plant and ride it down the lava slope.',
+  trestle: 'Mine trestle: hop onto the cart track on the crest and ride it across the canyon.',
+  pipeline: 'Steam pipeline: hop onto the pipe on the crest and ride it down the lava slope.',
   awnings: 'Market awnings: jump onto the first awning; each one bounces you up to the next.',
-  firTops: 'Fir tops: jump onto the first snowy fir top; each one bounces you on to the next.',
   wallRide: 'Wall ride: hop onto the foot of the rock fin and ride up its face to the top.',
   iceBridge: 'Ice bridge: hop on and keep going: it falls away behind you.',
   iceTube: 'Ice tube: hop into the tube and shoot through it.',
@@ -2533,11 +2643,11 @@ Object.assign(CHAL_TIPS, {
 });
 
 /* ---------------- drawing ---------------- */
-// (round 25) structures that never move are drawn from cached tiles on a GPU canvas (wlDraw); the lift's chairs and the
-// pipeline's steam are their moving parts (WLPART 2), drawn every frame over the tiles
+// (round 25) structures that never move are drawn from cached tiles on a GPU canvas (wlDraw); the lift's chairs are
+// its moving part (WLPART 2), drawn every frame over the tiles ((round 26) the pipeline's steam is gone with its plant)
 const WL_STRUCTS = new Set(['lift', 'houses', 'arch', 'ship', 'walkway', 'glass', 'aqueduct', 'trestle', 'pipeline', 'wall']);
 function drawStruct(st, P, t) {
-  if (WL_STRUCTS.has(st.kind) && WLPART === 0 && wlDraw(st, st.breaks ? st.breaks.length : 0, P, () => drawStructKind(st, P, t))) { if (st.kind === 'lift' || st.kind === 'pipeline') { WLPART = 2; try { drawStructKind(st, P, t); } finally { WLPART = 0; } } return; }
+  if (WL_STRUCTS.has(st.kind) && WLPART === 0 && wlDraw(st, st.breaks ? st.breaks.length : 0, P, () => drawStructKind(st, P, t))) { if (st.kind === 'lift') { WLPART = 2; try { drawStructKind(st, P, t); } finally { WLPART = 0; } } return; }
   drawStructKind(st, P, t);
 }
 function drawStructKind(st, P, t) {
@@ -2566,15 +2676,11 @@ function lineRange(L, x0, x1) { return [clamp(Math.floor((x0 - L[0].x) / 10), 0,
 function inBreak(st, x) { for (const b of st.breaks) if (x > b[0] && x < b[1]) return true; return false; }
 function drawLift(st, P, t) {
   const w = world; const L = st.line; const steel = rgbStr(mixRgb(P.deep, P.dark, 0.45)); const steelHi = rgbStr(mixRgb(P.dark, P.mid, 0.5)); const concrete = rgbStr(mixRgb(P.mid, P.snowTop, 0.45));
-  const wood = rgbStr(mixRgb([132, 96, 72], P.dark, 0.3)); const woodDk = rgbStr(mixRgb([96, 68, 52], P.deep, 0.35)); const roof = rgbStr(mixRgb([150, 64, 52], P.dark, 0.35));
-  // the stations: a timber hut with a pitched roof and the bullwheel on a steel frame (the upper one at the platform's
-  // downhill end, the lower one at the uphill end of its platform)
+  // the stations: the bullwheel on a steel frame (the upper one at the platform's downhill end, the lower one at the
+  // uphill end of its platform). (round 26) The timber huts beside them are gone: they stood on the track plane and
+  // read as something to jump; the frame and wheel hold the cable and stay
   const station = (s, dir) => {
-    const bx = s.x; const by = s.y; const hx = dir > 0 ? bx - 250 : bx + 70; const hw = 180; const hh = 92;
-    ctx.fillStyle = wood; ctx.fillRect(hx, by - hh, hw, hh + 12); ctx.fillStyle = woodDk; for (let x = hx + 14; x < hx + hw; x += 18) ctx.fillRect(x, by - hh, 2, hh + 12);
-    ctx.fillStyle = rgbStr(P.accent, 0.85); ctx.fillRect(hx + 30, by - hh + 26, 34, 24); ctx.fillRect(hx + hw - 64, by - hh + 26, 34, 24);
-    ctx.fillStyle = roof; ctx.beginPath(); ctx.moveTo(hx - 18, by - hh + 4); ctx.lineTo(hx + hw / 2, by - hh - 46); ctx.lineTo(hx + hw + 18, by - hh + 4); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = rgbStr(P.snowTop); ctx.beginPath(); ctx.moveTo(hx - 20, by - hh + 2); ctx.lineTo(hx + hw / 2, by - hh - 50); ctx.lineTo(hx + hw + 20, by - hh + 2); ctx.lineTo(hx + hw + 8, by - hh + 2); ctx.lineTo(hx + hw / 2, by - hh - 38); ctx.lineTo(hx - 8, by - hh + 2); ctx.closePath(); ctx.fill();
+    const bx = s.x; const by = s.y;
     // the bullwheel frame: two legs from the platform, a drive housing on top, the wheel (flat, seen edge-on) under it
     const wy = by - 104; ctx.fillStyle = steel; ctx.fillRect(bx - 6 - dir * 40, wy - 26, 12, 26 + 104 + 10); ctx.fillRect(bx - 4 - dir * 4, wy - 26, 8, 30);
     ctx.fillStyle = steelHi; ctx.fillRect(bx - dir * 40 - 34, wy - 40, 72, 18); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(bx - dir * 40 - 36, wy - 44, 76, 5);
@@ -2666,9 +2772,6 @@ function drawSkiJump(st, P, t) {
   ctx.fillStyle = deck; ctx.beginPath(); ctx.moveTo(L[0].x, L[0].y); for (let i = 0; i < n; i += 2) ctx.lineTo(L[i].x, L[i].y); ctx.lineTo(e.x, e.y); for (let i = n - 1; i >= 0; i -= 2) ctx.lineTo(L[i].x, L[i].y + 6); ctx.closePath(); ctx.fill();
   ctx.strokeStyle = steel; ctx.lineWidth = 1.5; strokeLine(L, 0, n - 1, -16); ctx.stroke(); ctx.beginPath(); for (let i = 0; i < n; i += 6) { ctx.moveTo(L[i].x, L[i].y); ctx.lineTo(L[i].x, L[i].y - 16); } ctx.stroke(); // the side rail
   ctx.strokeStyle = rgbStr(P.snowTop); ctx.lineWidth = 4; strokeLine(L, 0, n - 1, 1); ctx.stroke();
-  // the start hut on the crest, a flag on it
-  const s = L[0]; const gy = w.ry(s.x - 40); ctx.fillStyle = rgbStr(mixRgb([180, 70, 60], P.dark, 0.3)); ctx.fillRect(s.x - 100, gy - 88, 78, 100); ctx.fillStyle = rgbStr(P.accent, 0.9); ctx.fillRect(s.x - 86, gy - 72, 22, 18); ctx.fillRect(s.x - 56, gy - 72, 22, 18);
-  ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(s.x - 106, gy - 94, 90, 8); ctx.fillStyle = steel; ctx.fillRect(s.x - 64, gy - 150, 3, 62); ctx.fillStyle = rgbStr(mixRgb([220, 80, 70], P.accent, 0.2)); ctx.beginPath(); ctx.moveTo(s.x - 61, gy - 150); ctx.lineTo(s.x - 61 + 26 + 3 * Math.sin(t * 4), gy - 143); ctx.lineTo(s.x - 61, gy - 136); ctx.closePath(); ctx.fill();
   // the take-off table's edge, and the K-line across the landing hill (red: the Pro one; blue: the easy one)
   ctx.fillStyle = RIDE; ctx.fillRect(e.x - 4, e.y - 2, 6, 22);
   if (st.k) { const k = st.k; const ky = w.ry(k); ctx.save(); ctx.translate(k, ky); ctx.rotate(Math.atan(w.slope(k))); ctx.fillStyle = st.hard ? 'rgba(220,60,50,0.85)' : 'rgba(60,110,210,0.8)'; ctx.fillRect(-4, -3, 8, 12); ctx.restore();
@@ -2749,8 +2852,7 @@ function drawAqueduct(st, P, t) {
 // (a timber portal) on the crest where the track comes out
 function drawTrestle(st, P, t) {
   const w = world; const L = st.line; const n = L.length; const e = L[n - 1]; const wood = rgbStr(mixRgb([150, 104, 70], P.dark, 0.3)); const woodDk = rgbStr(mixRgb([100, 66, 46], P.deep, 0.35)); const steel = rgbStr(mixRgb(P.deep, [40, 40, 50], 0.4));
-  const s0 = L[0]; const gy0 = w.ry(s0.x - 40); ctx.fillStyle = rgbStr(mixRgb(P.deep, [20, 14, 14], 0.5)); ctx.beginPath(); ctx.moveTo(s0.x - 96, gy0 + 6); ctx.lineTo(s0.x - 90, gy0 - 76); ctx.quadraticCurveTo(s0.x - 56, gy0 - 96, s0.x - 22, gy0 - 76); ctx.lineTo(s0.x - 16, gy0 + 6); ctx.closePath(); ctx.fill(); // the dark mine mouth
-  ctx.fillStyle = wood; ctx.fillRect(s0.x - 104, gy0 - 86, 12, 94); ctx.fillRect(s0.x - 22, gy0 - 86, 12, 94); ctx.fillRect(s0.x - 112, gy0 - 98, 110, 14); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(s0.x - 114, gy0 - 102, 114, 5);
+  // (round 26) the mine mouth and its timber frame at the start are gone (a dark box on the track plane): the trestle's first bent is the start
   for (const s of st.sup) { const x = s.x; const top = s.top; const gy = w.ry(x) + 12; const h = gy - top; const sp = Math.min(46, 10 + h * 0.1);
     ctx.strokeStyle = wood; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(x - 6, top); ctx.lineTo(x - 6 - sp, gy); ctx.moveTo(x + 6, top); ctx.lineTo(x + 6 + sp, gy); ctx.stroke();
     ctx.strokeStyle = woodDk; ctx.lineWidth = 2.5; ctx.beginPath(); let prev = top; for (let y = top + 56; y < gy - 10; y += 56) { const f = (y - top) / h; const f0 = (prev - top) / h; ctx.moveTo(x - 6 - sp * f, y); ctx.lineTo(x + 6 + sp * f, y); ctx.moveTo(x - 6 - sp * f0, prev); ctx.lineTo(x + 6 + sp * f, y); ctx.moveTo(x + 6 + sp * f0, prev); ctx.lineTo(x - 6 - sp * f, y); prev = y; } ctx.stroke();
@@ -2767,10 +2869,9 @@ function drawTrestle(st, P, t) {
 // cuts, the plant on the crest it comes out of, a little steam
 function drawPipeline(st, P, t) {
   const w = world; const L = st.line; const n = L.length; const e = L[n - 1]; const clad = rgbStr(mixRgb([200, 200, 196], P.snowTop, 0.3)); const cladDk = rgbStr(mixRgb([130, 130, 128], P.dark, 0.35)); const steel = rgbStr(mixRgb(P.deep, [40, 40, 48], 0.4)); const conc = rgbStr(mixRgb(P.mid, P.snowTop, 0.35)); const R0 = 15;
-  const s0 = L[0]; const gy0 = w.ry(s0.x - 60);
-  if (WLPART === 2) { for (let k = 0; k < 4; k++) { const f = ((t * 0.35 + k / 4) % 1); ctx.fillStyle = rgbStr(P.snowHi, 0.4 * (1 - f)); ctx.beginPath(); ctx.arc(s0.x - 61 + f * 40, gy0 - 196 - f * 110, 12 + f * 26, 0, TAU); ctx.fill(); } return; }
-  ctx.fillStyle = conc; ctx.fillRect(s0.x - 170, gy0 - 120, 150, 132); ctx.fillStyle = cladDk; ctx.fillRect(s0.x - 160, gy0 - 100, 130, 10); ctx.fillStyle = rgbStr(P.accent, 0.8); ctx.fillRect(s0.x - 150, gy0 - 76, 24, 18); ctx.fillRect(s0.x - 112, gy0 - 76, 24, 18); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(s0.x - 174, gy0 - 124, 158, 6); // the plant
-  ctx.fillStyle = cladDk; ctx.fillRect(s0.x - 70, gy0 - 190, 18, 70); if (WLPART !== 1) for (let k = 0; k < 4; k++) { const f = ((t * 0.35 + k / 4) % 1); ctx.fillStyle = rgbStr(P.snowHi, 0.4 * (1 - f)); ctx.beginPath(); ctx.arc(s0.x - 61 + f * 40, gy0 - 196 - f * 110, 12 + f * 26, 0, TAU); ctx.fill(); } // its steam stack (the puffs move: not in the cached tiles)
+  const s0 = L[0];
+  // (round 26) the plant on the crest, its stack and the steam are gone (a building on the track plane read as something
+  // to avoid): the pipe's rounded end, with a blind flange, is the start
   for (const s of st.sup) { const x = s.x; const top = s.top; const gy = w.ry(x) + 12;
     if (s.valve) { ctx.fillStyle = conc; ctx.fillRect(x - 34, top - 4, 68, gy - top + 4); ctx.fillStyle = cladDk; ctx.fillRect(x - 28, top + 14, 56, 6); ctx.fillStyle = rgbStr(mixRgb([200, 60, 50], P.accent, 0.3)); ctx.beginPath(); ctx.arc(x, top - 34, 9, 0, TAU); ctx.fill(); ctx.fillStyle = steel; ctx.fillRect(x - 2, top - 30, 4, 26); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(x - 36, top - 8, 72, 5); continue; } // a valve house under a Pro cut
     ctx.fillStyle = steel; ctx.fillRect(x - 15, top, 5, gy - top); ctx.fillRect(x + 10, top, 5, gy - top); ctx.fillRect(x - 18, top - 2, 36, 6); ctx.strokeStyle = steel; ctx.lineWidth = 1.5; ctx.beginPath(); for (let y = top + 30; y < gy - 20; y += 44) { ctx.moveTo(x - 12, y); ctx.lineTo(x + 12, y + 30); ctx.moveTo(x + 12, y); ctx.lineTo(x - 12, y + 30); } ctx.stroke(); ctx.fillStyle = conc; ctx.fillRect(x - 20, gy - 18, 40, 14); }
@@ -2781,6 +2882,7 @@ function drawPipeline(st, P, t) {
   ctx.strokeStyle = cladDk; ctx.lineWidth = 2; ctx.beginPath(); for (let i = 0; i < n; i += 4) { const q = L[i]; if (gapAt(q.x)) continue; ctx.moveTo(q.x, q.y + 2); ctx.lineTo(q.x, q.y + 2 * R0 - 2); } ctx.stroke();
   ctx.strokeStyle = rgbStr(P.snowTop); ctx.lineWidth = 5; ctx.beginPath(); on = false; for (let i = 0; i < n; i++) { const q = L[i]; if (gapAt(q.x)) { on = false; continue; } if (!on) { ctx.moveTo(q.x, q.y + 1); on = true; } else ctx.lineTo(q.x, q.y + 1); } ctx.stroke();
   for (const b of st.breaks) for (const x of [b[0], b[1]]) { const y = lineAt(L, x); ctx.fillStyle = steel; ctx.fillRect(x - 4, y - 4, 8, 2 * R0 + 8); } // blind flanges at the cuts
+  ctx.fillStyle = steel; ctx.fillRect(s0.x + 8, s0.y - 3, 7, 2 * R0 + 6); // the start: a blind flange behind the rounded end
   ctx.fillStyle = steel; ctx.fillRect(e.x - 4, e.y - 4, 10, 2 * R0 + 8); ctx.fillStyle = RIDE; ctx.fillRect(e.x - 2, e.y - 12, 6, 10); // the end cap: the take-off
 }
 
@@ -2844,6 +2946,46 @@ function rampLanding(r) {
 // under the in-run is painted as distance, the tower's legs and braces in front of it), a start hut at the top, the
 // take-off table's edge, a red K-line and distance boards every 10 m on the landing hill (metres from the table), a judges'
 // tower beside the hill, floodlight masts, flags and the stands by the out-run as background shapes
+// (round 26) What stands at a big jump is furniture, not something to jump: it is drawn BEFORE the terrain (drawRampBack),
+// every post from its top down to its own ground height and POST_FOOT px under the snow line, in backdrop tones (backTone).
+// A banner is a gate: two posts on the snow before the lip (or before the crest), the banner level between them. Only what
+// lies on the snow itself (the lip's edge, the K-line) and the Oslo tower under its in-run are drawn over the terrain
+// (drawRamp). The start hut, the start-gate bar, the judges' tower and the stands are gone (buildings on the track plane).
+// rampPosts lists every post once per ramp; the debug hook posts() and tests/visual.js read the same list.
+const POST_FOOT = 12;
+function rampPosts(st) {
+  if (st.posts) return st.posts; const w = world; const out = []; const one = (x, h, kind, o) => out.push(Object.assign({ kind, x, gy: w.ry(x), top: w.ry(x) - h }, o));
+  const gate = (xl, xr, h, kind) => { const gl = w.ry(xl); const gr = w.ry(xr); const top = Math.min(gl, gr) - h; out.push({ kind, gate: true, x: xl, gy: gl, top, xr, gr }); };
+  if (st.style === 'oslo') {
+    for (const xm of [st.lipX + 500, st.kX + 700]) one(xm, 520, 'mast');
+    for (let i = 0; i < 6; i++) one(st.kX + 200 + i * 260, 112, 'flag', { i });
+    one(st.kX, 70, 'k');
+    for (let m = Math.ceil((st.kX - 1400 - st.lipX) / PX_PER_M / 10) * 10; st.lipX + m * PX_PER_M < st.kX + 900; m += 10) { const xb = st.lipX + m * PX_PER_M; if (Math.abs(xb - st.kX) >= 40) one(xb, 46, 'board', { m }); }
+  } else {
+    gate(st.top.x - 150, st.top.x - 16, 150, 'start');
+    for (let x = st.top.x + 200, k = 0; x < st.lipX - 220; x += 220, k++) one(x, 56, 'pole', { i: k });
+    gate(st.lipX - 132, st.lipX - 38, 176, 'air');
+  }
+  return (st.posts = out);
+}
+function drawRampBack(st, P, t) {
+  const steel = backTone(P, st.style === 'oslo' ? mixRgb([70, 86, 104], P.deep, 0.35) : mixRgb(P.deep, P.dark, 0.4), 0.3); const F = "px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const p of rampPosts(st)) {
+    const foot = p.gy + POST_FOOT;
+    switch (p.kind) {
+      case 'start': case 'air': { // a banner gate
+        ctx.fillStyle = steel; ctx.fillRect(p.x - 3, p.top, 6, foot - p.top); ctx.fillRect(p.xr - 3, p.top, 6, p.gr + POST_FOOT - p.top); const cx = (p.x + p.xr) / 2; const bw = p.xr - p.x + 10;
+        if (p.kind === 'start') { ctx.fillStyle = backTone(P, mixRgb([220, 70, 60], P.accent, 0.2), 0.18); ctx.fillRect(cx - bw / 2, p.top - 2, bw, 28); ctx.fillStyle = '#fff'; ctx.font = '500 18' + F; ctx.fillText('START', cx, p.top + 12); }
+        else { ctx.fillStyle = st.hard ? backTone(P, [200, 52, 44], 0.12) : backTone(P, mixRgb(P.accent, [240, 160, 60], 0.4), 0.12); ctx.fillRect(cx - bw / 2, p.top - 6, bw, 26); ctx.fillStyle = st.hard ? '#fff' : rgbStr(P.deep); ctx.font = '500 14' + F; ctx.fillText((st.hard ? 'PRO AIR ' : 'AIR ') + st.air.toFixed(1) + ' s', cx, p.top + 7); }
+        break; }
+      case 'pole': ctx.fillStyle = backTone(P, p.i % 2 ? [60, 110, 210] : [214, 64, 54], 0.45); ctx.fillRect(p.x - 2.5, p.top, 5, foot - p.top); ctx.fillStyle = backTone(P, P.snowTop, 0.2); ctx.fillRect(p.x - 3.5, p.top - 3, 7, 4); break; // the in-run's marker poles: thin, pale, behind the snow edge
+      case 'mast': ctx.fillStyle = steel; ctx.fillRect(p.x - 4, p.top, 8, foot - p.top); ctx.fillRect(p.x - 40, p.top - 10, 80, 22); ctx.fillStyle = 'rgba(255,246,200,0.9)'; for (let i = 0; i < 4; i++) ctx.fillRect(p.x - 36 + i * 19, p.top - 6, 14, 14); break; // a floodlight mast
+      case 'flag': { ctx.fillStyle = steel; ctx.fillRect(p.x - 2, p.top, 4, foot - p.top); ctx.fillStyle = backTone(P, [[214, 64, 54], [250, 250, 250], [40, 80, 160]][p.i % 3], 0.4); const wave = Math.sin(t * 3 + p.i) * 6; ctx.beginPath(); ctx.moveTo(p.x + 2, p.top); ctx.lineTo(p.x + 46, p.top + 10 + wave); ctx.lineTo(p.x + 2, p.top + 22); ctx.closePath(); ctx.fill(); break; }
+      case 'k': ctx.fillStyle = backTone(P, [214, 40, 40], 0.15); ctx.fillRect(p.x - 3, p.top, 6, foot - p.top); ctx.fillRect(p.x - 22, p.top - 26, 44, 28); ctx.fillStyle = '#fff'; ctx.font = '500 18' + F; ctx.fillText('K', p.x, p.top - 12); break;
+      case 'board': ctx.fillStyle = backTone(P, mixRgb([40, 80, 160], P.deep, 0.2), 0.3); ctx.fillRect(p.x - 2, p.top, 4, foot - p.top); ctx.fillRect(p.x - 20, p.top - 18, 40, 20); ctx.fillStyle = '#fff'; ctx.font = '500 13' + F; ctx.fillText(String(p.m), p.x, p.top - 8); break; // a distance board (metres from the table)
+    }
+  }
+}
 function drawSkiHill(st, P, t) {
   const w = world; const top = st.top; const ie = st.inEnd; const steel = rgbStr(mixRgb([70, 86, 104], P.deep, 0.35)); const far = rgbStr(mixRgb(P.mid, P.snowTop, 0.25));
   const base = (x) => w.ry(ie.x) + 80 + (ie.x - x) * 0.12; // the hillside far below the tower
@@ -2852,38 +2994,21 @@ function drawSkiHill(st, P, t) {
   for (const x of legs) { ctx.moveTo(x, w.ry(x) + 14); ctx.lineTo(x, base(x) + 6); } ctx.stroke();
   ctx.lineWidth = 4; ctx.beginPath(); for (let k = 0; k < legs.length - 1; k++) { const a = legs[k]; const b2 = legs[k + 1]; for (let f = 0; f < 3; f++) { const ya = w.ry(a) + 14 + (base(a) - w.ry(a)) * f / 3; const yb = w.ry(b2) + 14 + (base(b2) - w.ry(b2)) * (f + 1) / 3; ctx.moveTo(a, ya); ctx.lineTo(b2, yb); ctx.moveTo(a, w.ry(a) + 14 + (base(a) - w.ry(a)) * (f + 1) / 3); ctx.lineTo(b2, w.ry(b2) + 14 + (base(b2) - w.ry(b2)) * f / 3); } } ctx.stroke();
   ctx.fillStyle = steel; for (let x = top.x + 40; x < ie.x; x += 40) ctx.fillRect(x, w.ry(x) + 10, 41, 7); // the in-run's deck edge
-  // the start hut at the top
-  const gt = w.ry(top.x); ctx.fillStyle = rgbStr(mixRgb([180, 70, 60], P.deep, 0.25)); ctx.fillRect(top.x - 120, gt - 110, 110, 112); ctx.fillStyle = rgbStr(mixRgb([60, 50, 60], P.deep, 0.3)); ctx.beginPath(); ctx.moveTo(top.x - 132, gt - 108); ctx.lineTo(top.x - 65, gt - 150); ctx.lineTo(top.x + 2, gt - 108); ctx.closePath(); ctx.fill(); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(top.x - 134, gt - 112, 138, 5); ctx.fillStyle = 'rgba(255,214,140,0.95)'; ctx.fillRect(top.x - 100, gt - 80, 26, 22); ctx.fillRect(top.x - 56, gt - 80, 26, 22);
-  ctx.fillStyle = steel; ctx.fillRect(top.x - 6, gt - 70, 5, 72); ctx.fillStyle = 'rgb(214,64,54)'; ctx.fillRect(top.x - 6, gt - 70, 60, 8); // the start gate bar
-  // floodlight masts and the judges' tower behind the hill
-  const xk = st.kX; for (const xm of [st.lipX + 500, xk + 700]) { const g = w.ry(xm); ctx.fillStyle = steel; ctx.fillRect(xm - 4, g - 520, 8, 530); ctx.fillRect(xm - 40, g - 530, 80, 22); ctx.fillStyle = 'rgba(255,246,200,0.95)'; for (let i = 0; i < 4; i++) ctx.fillRect(xm - 36 + i * 19, g - 526, 14, 14); }
-  const xj = xk - 900; const gj = w.ry(xj); ctx.fillStyle = rgbStr(mixRgb([200, 200, 210], P.mid, 0.4)); ctx.fillRect(xj - 50, gj - 300, 100, 310); ctx.fillStyle = rgbStr(mixRgb([60, 80, 110], P.deep, 0.3)); ctx.fillRect(xj - 56, gj - 300, 112, 60); ctx.fillStyle = 'rgba(190,220,240,0.9)'; ctx.fillRect(xj - 46, gj - 288, 92, 30);
-  // the stands and flags by the out-run
-  const xs0 = st.x1 - 1500; for (let i = 0; i < 3; i++) { const xs = xs0 + i * 300; const g = w.ry(xs); ctx.fillStyle = rgbStr(mixRgb([120, 130, 150], P.mid, 0.45)); ctx.beginPath(); ctx.moveTo(xs, g - 4); ctx.lineTo(xs + 260, g - 4); ctx.lineTo(xs + 260, g - 110); ctx.closePath(); ctx.fill(); }
-  for (let i = 0; i < 6; i++) { const xf = xk + 200 + i * 260; const g = w.ry(xf); ctx.fillStyle = steel; ctx.fillRect(xf - 2, g - 120, 4, 124); ctx.fillStyle = ['rgb(214,64,54)', 'rgb(250,250,250)', 'rgb(40,80,160)'][i % 3]; const wave = Math.sin(t * 3 + i) * 6; ctx.beginPath(); ctx.moveTo(xf + 2, g - 120); ctx.lineTo(xf + 46, g - 110 + wave); ctx.lineTo(xf + 2, g - 98); ctx.closePath(); ctx.fill(); }
-  // the K-line and the distance boards (metres from the table) every 10 m
-  const gk = w.ry(xk); ctx.save(); ctx.translate(xk, gk); ctx.rotate(Math.atan(w.slope(xk))); ctx.fillStyle = 'rgb(214,40,40)'; ctx.fillRect(-4, -2, 8, 14); ctx.restore();
-  ctx.fillStyle = 'rgb(214,40,40)'; ctx.fillRect(xk - 3, gk - 70, 6, 70); ctx.fillRect(xk - 22, gk - 96, 44, 28); ctx.fillStyle = '#fff'; ctx.font = "500 18px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', xk, gk - 82);
-  ctx.font = "500 13px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif";
-  for (let m = Math.ceil((xk - 1400 - st.lipX) / PX_PER_M / 10) * 10; st.lipX + m * PX_PER_M < xk + 900; m += 10) { const xb = st.lipX + m * PX_PER_M; if (Math.abs(xb - xk) < 40) continue; const g = w.ry(xb); ctx.fillStyle = rgbStr(mixRgb([40, 80, 160], P.deep, 0.2)); ctx.fillRect(xb - 2, g - 46, 4, 46); ctx.fillRect(xb - 20, g - 64, 40, 20); ctx.fillStyle = '#fff'; ctx.fillText(String(m), xb, g - 54); }
+  // the K-line across the landing hill (its post and the distance boards stand behind the snow: drawRampBack)
+  const xk = st.kX; const gk = w.ry(xk); ctx.save(); ctx.translate(xk, gk); ctx.rotate(Math.atan(w.slope(xk))); ctx.fillStyle = 'rgb(214,40,40)'; ctx.fillRect(-4, -2, 8, 14); ctx.restore();
   ctx.fillStyle = RIDE; ctx.fillRect(st.lipX - 3, st.lipY - 2, 6, 14); // the table's edge
 }
 function drawRamp(st, P, t) {
   if (st.style === 'oslo') { drawSkiHill(st, P, t); return; }
-  const w = world; const top = st.top; const steel = rgbStr(mixRgb(P.deep, P.dark, 0.4));
-  // a start banner on two poles at the top of the snow face, red and blue marker poles down it, a timing banner at the lip
-  const gy0 = w.ry(top.x); ctx.fillStyle = steel; ctx.fillRect(top.x - 70, gy0 - 150, 6, 160); ctx.fillRect(top.x + 64, gy0 - 150, 6, 160); ctx.fillStyle = rgbStr(mixRgb([220, 70, 60], P.accent, 0.2)); ctx.fillRect(top.x - 72, gy0 - 152, 144, 28); ctx.fillStyle = '#fff'; ctx.font = "500 18px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('START', top.x, gy0 - 138);
-  for (let x = top.x + 200, k = 0; x < st.lipX - 120; x += 220, k++) { const gy = w.ry(x); ctx.fillStyle = k % 2 ? 'rgb(60,110,210)' : 'rgb(214,64,54)'; ctx.fillRect(x - 3, gy - 70, 6, 78); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(x - 4, gy - 73, 8, 4); }
-  const gl = w.ry(st.lipX - 60); ctx.fillStyle = steel; ctx.fillRect(st.lipX - 64, gl - 190, 6, 200); ctx.fillRect(st.lipX + 26, gl - 190, 6, 196); ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : rgbStr(mixRgb(P.accent, [240, 160, 60], 0.4)); ctx.fillRect(st.lipX - 66, gl - 196, 100, 26); ctx.fillStyle = st.hard ? '#fff' : rgbStr(P.deep); ctx.font = "500 14px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.fillText((st.hard ? 'PRO AIR ' : 'AIR ') + st.air.toFixed(1) + ' s', st.lipX - 16, gl - 183); // the timing banner over the lip
   ctx.fillStyle = RIDE; ctx.fillRect(st.lipX - 3, st.lipY - 2, 6, 14); // the lip edge
 }
 
-// Barcelona market awnings / Silver Birch snow-laden fir tops: a row of springy tops, each higher over the descending
+// Barcelona market awnings (round 26: the Silver Birch fir tops, which shared this, are gone): a row of springy tops, each higher over the descending
 // slope than the one before; land on one and it throws you up and on (a set speed) to the next. A jump from the slope gets
 // onto the first. Easy: 4, Pro: 6 narrower ones (a chain bonus per bounce, the last one pays the set piece)
 const BOUNCE = { vy: 820, vx: 860, dh: 100 };
 World.prototype.pBounce = function (c, theme) {
-  const hard = hardAt(this, c); const id = theme === 'awning' ? 'awnings' : 'firTops'; const nm = theme === 'awning' ? 'Market awnings' : 'Fir tops';
+  const hard = hardAt(this, c); theme = 'awning'; const id = 'awnings'; const nm = 'Market awnings';
   this.optStart(c, 0.18); this.straight(200, 0.18); const a = this.last(); const n = hard ? 6 : 4; const wd = hard ? 190 : 250;
   const tt = (BOUNCE.vy + Math.sqrt(BOUNCE.vy * BOUNCE.vy + 4 * 950 * BOUNCE.dh)) / 1900; const dx = BOUNCE.vx * tt;
   this.straight((n - 1) * dx + wd + 700, 0.2);
@@ -2891,13 +3016,13 @@ World.prototype.pBounce = function (c, theme) {
   for (let i = 0; i < n; i++) {
     const cx = c0 + i * dx; const y = y0 + i * BOUNCE.dh; const pts = []; for (let x = cx - wd / 2; x <= cx + wd / 2 + 0.1; x += 10) pts.push({ x, y }); pads.push({ cx, y, wd, seed: c.rng() });
     const p = new Path('bounce', 'ride', pts, { st, bounce: BOUNCE, hop: { g, i, n, id, name: hard ? 'Pro ' + nm.toLowerCase() : nm, hard }, structEnd: i === n - 1 ? { id, name: hard ? 'Pro ' + nm.toLowerCase() : nm, hard } : null });
-    this.paths.push(p); st.pieces.push(p); this.hints.push({ type: 'rail', x: p.bx0, x1: p.bx1, p }); st.sup.push({ x: cx, top: y, foot: this.ry(cx) + 12, w: wd, over: theme === 'firtop' ? 0 : 60 });
+    this.paths.push(p); st.pieces.push(p); this.hints.push({ type: 'rail', x: p.bx0, x1: p.bx1, p }); st.sup.push({ x: cx, top: y, foot: this.ry(cx) + 12, w: wd, over: 60 });
     if (i < n - 1) this.ballisticHearts(cx, y - 4, BOUNCE.vx, -BOUNCE.vy, 7, 0.12);
   }
   st.pieces.forEach((p, i) => { if (i < n - 1) p.next = { x: pads[i + 1].cx, t: tt }; }); // each throws the rider at the next one's middle
   const L = []; for (let x = c0 - wd / 2; x <= c0 + (n - 1) * dx + wd / 2 + 0.1; x += 10) { const k = clamp((x - c0) / dx, 0, n - 1); L.push({ x, y: y0 + k * BOUNCE.dh }); } // (not ridden: the camera and the audit read it)
   st.line = L; st.xEnd = L[L.length - 1].x; st.x1 = st.xEnd + 80; st.held = pads.map((q) => [q.cx - q.wd / 2, q.cx + q.wd / 2]);
-  this.finishStruct(st, theme === 'firtop' ? 20 : 80);
+  this.finishStruct(st, 80);
   const lp = pads[n - 1]; let f = this.flight(lp.cx + wd / 2, lp.y - 2, BOUNCE.vx * 1.08, -BOUNCE.vy); let guard = 0; while (f.open && guard++ < 6) { this.straight(700, 0.3); f = this.flight(lp.cx + wd / 2, lp.y - 2, BOUNCE.vx * 1.08, -BOUNCE.vy); }
   this.clearUntil = Math.max(this.clearUntil, f.x + c.v * 0.3); this.runTo(this.clearUntil + 60, 0.3); this.camF.push({ xl: c0, xb: f.x, top: lp.y - 300, bot: f.y, kind: id });
   st.clearX = this.clearUntil; this.challenge(id, a.x, hard);
@@ -2905,15 +3030,12 @@ World.prototype.pBounce = function (c, theme) {
 function drawBounce(st, P, t) {
   const w = world; const now = run ? run.t : 0;
   st.pads.forEach((q, i) => { const p = st.pieces[i]; const flex = p.flexT != null ? Math.max(0, 1 - (now - p.flexT) / 0.4) * Math.sin((now - p.flexT) * 30) * 10 : 0; const L = q.cx - q.wd / 2; const Rr = q.cx + q.wd / 2; const gy = w.ry(q.cx);
-    if (st.theme === 'awning') { // a market house behind the street: its wall, a window, and a striped canvas awning on iron brackets
-      ctx.fillStyle = rgbStr(mixRgb([226, 180, 140], P.near, 0.3)); ctx.fillRect(L - 30, q.y - 150, q.wd + 50, gy - q.y + 162); ctx.fillStyle = rgbStr(P.accent, 0.8); ctx.fillRect(q.cx - 40, q.y - 120, 80, 60); ctx.fillStyle = rgbStr(mixRgb(P.dark, [80, 50, 40], 0.3)); ctx.fillRect(L - 30, q.y - 156, q.wd + 50, 8);
+    { // a market house behind the street: its wall, a window, and a striped canvas awning on iron brackets. (round 26) The
+      // house holds the awning but is not something to jump: its wall, window and cornice are in backdrop tones (backTone)
+      ctx.fillStyle = backTone(P, mixRgb([226, 180, 140], P.near, 0.3), 0.55); ctx.fillRect(L - 30, q.y - 150, q.wd + 50, gy - q.y + 162); ctx.fillStyle = backTone(P, P.accent, 0.6); ctx.fillRect(q.cx - 40, q.y - 120, 80, 60); ctx.fillStyle = backTone(P, mixRgb(P.dark, [80, 50, 40], 0.3), 0.6); ctx.fillRect(L - 30, q.y - 156, q.wd + 50, 8);
       ctx.strokeStyle = rgbStr(P.deep); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(L - 20, q.y + 40); ctx.lineTo(L + 10, q.y + 4); ctx.moveTo(Rr - 10, q.y + 40); ctx.lineTo(Rr - 20, q.y + 4); ctx.stroke();
       const cols = ['#d8584a', '#f6efe0']; for (let k = 0; k < 8; k++) { ctx.fillStyle = cols[k % 2]; const x0 = L + k * q.wd / 8; ctx.beginPath(); ctx.moveTo(x0, q.y + flex); ctx.lineTo(x0 + q.wd / 8, q.y + flex); ctx.lineTo(x0 + q.wd / 8 + 6, q.y + 26 + flex); ctx.lineTo(x0 + 6, q.y + 26 + flex); ctx.closePath(); ctx.fill(); }
       ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(L - 2, q.y - 4 + flex, q.wd + 4, 6);
-    } else { // a big fir whose snow-laden top tier is the springy surface
-      const h = gy - q.y; ctx.fillStyle = rgbStr(mixRgb([96, 72, 56], P.dark, 0.3)); ctx.fillRect(q.cx - 9, q.y + 20, 18, h - 8); const green = rgbStr(mixRgb([70, 104, 84], P.dark, 0.3));
-      for (let k = 0; k < 4; k++) { const ty = q.y + 14 + k * (h - 40) / 4; const hw = q.wd / 2 + k * 24; ctx.fillStyle = green; ctx.beginPath(); ctx.moveTo(q.cx - hw, ty + 50); ctx.lineTo(q.cx, ty - 10 + (k ? 0 : flex)); ctx.lineTo(q.cx + hw, ty + 50); ctx.closePath(); ctx.fill(); ctx.fillStyle = rgbStr(P.snowTop); ctx.beginPath(); ctx.moveTo(q.cx - hw * 0.8, ty + 34); ctx.lineTo(q.cx, ty - 8 + (k ? 0 : flex)); ctx.lineTo(q.cx + hw * 0.8, ty + 34); ctx.lineTo(q.cx + hw * 0.5, ty + 20); ctx.lineTo(q.cx - hw * 0.5, ty + 20); ctx.closePath(); ctx.fill(); }
-      ctx.fillStyle = rgbStr(P.snowTop); ctx.beginPath(); ctx.ellipse(q.cx, q.y + 2 + flex, q.wd / 2, 9, 0, 0, TAU); ctx.fill();
     } });
 }
 // Red Rock Gorge, the wall ride: a sandstone fin standing on the slope; its face curves from the snow up to a level top
@@ -3011,10 +3133,13 @@ function drawGlassArt(st) {
  * Round 19: run-ending hazards of new families, introduced over a run.
  *   over   something low overhead (a girder, a branch, a rope, an icicle): riding under it is safe, a jump under it ends
  *          the run; the answer is not to jump (or to jump well before or after it).
- *   roll   something that rolls down the slope ahead (a snowball, a log, a barrel, a boulder, a lava bomb): it sits on its
- *          pile, wobbles for 0.8 s, then rolls at ~40 % of the rider's speed; jump it like an obstacle (its motion only
- *          makes the window longer).
- *   timed  something that is dangerous on a rhythm (a fountain jet, a swinging gate, a lava spurt): 0.8 s of tell (bubbling,
+ *   roll   something that rolls down the slope ahead (a snowball, a log, a barrel, a boulder, a lava bomb). (Round 26) it
+ *          is already rolling when it first comes into view, on any screen: it starts while the rider is still ROLL.view
+ *          px away (beyond the right edge of the widest view), and rolls at about a third of the rider's speed, steered
+ *          so that the two meet exactly at the place the generator planned (o.meet). Jump it like an obstacle (its
+ *          motion only makes the window longer). Once the rider is past, it is harmless, slows to rest in the snow, falls
+ *          behind and is removed far off screen. No heap, no wobble.
+ *   timed  something that is dangerous on a rhythm (a fountain jet, a lava spurt; round 26: the swinging gate is gone): 0.8 s of tell (bubbling,
  *          creaking, glowing) before each active phase; a plain jump always clears it, riding over it is safe while it rests.
  * Each scene has two kinds from two families. Nothing in the first minute (3000 m); then the families unlock one at a time by
  * distance (overhead, rolling, timed), the first two meetings of a kind come alone on a calm stretch in its easiest form,
@@ -3032,28 +3157,27 @@ const HZ2 = {
   pergola: { fam: 'over', name: 'pergola beam', hint: 'Pergola: stay down, don’t jump.', shield: 'shatter', bw: 170, th: 22, look: 'pergola' },
   overhang: { fam: 'over', name: 'rock overhang', hint: 'Rock overhang: stay down, don’t jump.', shield: 'shatter', bw: 160, th: 40, look: 'overhang' },
   balcony: { fam: 'over', name: 'balcony', hint: 'Low balcony: stay down, don’t jump.', shield: 'deflect', bw: 170, th: 30, look: 'balcony' },
-  snowball: { fam: 'roll', name: 'snowball', hint: 'Snowball: it rolls down at you. Jump it.', shield: 'shatter', r: 34, look: 'snowball' },
-  iceball: { fam: 'roll', name: 'ice ball', hint: 'Ice ball: it rolls down at you. Jump it.', shield: 'shatter', r: 33, look: 'iceball' },
-  barrel: { fam: 'roll', name: 'barrel', hint: 'Barrel: it rolls down the quay. Jump it.', shield: 'shatter', r: 31, look: 'barrel' },
-  rollinglog: { fam: 'roll', name: 'rolling log', hint: 'Rolling log: it comes down the slope. Jump it.', shield: 'shatter', r: 30, look: 'log' },
-  boulderRoll: { fam: 'roll', name: 'rolling boulder', hint: 'Rolling boulder: it comes down the slope. Jump it.', shield: 'shatter', r: 36, look: 'boulder' },
-  lavabomb: { fam: 'roll', name: 'lava bomb', hint: 'Lava bomb: it rolls down glowing. Jump it.', shield: 'shatter', r: 32, look: 'lavabomb' },
+  snowball: { fam: 'roll', name: 'snowball', hint: 'A snowball is rolling down ahead of you. Jump it.', shield: 'shatter', r: 34, look: 'snowball' },
+  iceball: { fam: 'roll', name: 'ice ball', hint: 'An ice ball is rolling down ahead of you. Jump it.', shield: 'shatter', r: 33, look: 'iceball' },
+  barrel: { fam: 'roll', name: 'barrel', hint: 'A barrel is rolling down ahead of you. Jump it.', shield: 'shatter', r: 31, look: 'barrel' },
+  rollinglog: { fam: 'roll', name: 'rolling log', hint: 'A log is rolling down ahead of you. Jump it.', shield: 'shatter', r: 30, look: 'log' },
+  boulderRoll: { fam: 'roll', name: 'rolling boulder', hint: 'A boulder is rolling down ahead of you. Jump it.', shield: 'shatter', r: 36, look: 'boulder' },
+  lavabomb: { fam: 'roll', name: 'lava bomb', hint: 'A lava bomb is rolling down ahead of you. Jump it.', shield: 'shatter', r: 32, look: 'lavabomb' },
   jet: { fam: 'timed', name: 'fountain jet', hint: 'Fountain jet: it shoots up on a beat. Brake and wait for it to rest, or jump it.', shield: 'deflect', ww: 40, hh: 78, look: 'jet' },
-  irongate: { fam: 'timed', name: 'iron gate', hint: 'Swinging gate: it closes on a beat. Brake and wait for it to open, or jump it.', shield: 'deflect', ww: 36, hh: 76, look: 'gate' },
   lavaspurt: { fam: 'timed', name: 'lava spurt', hint: 'Lava spurt: the crack glows, then spurts. Brake and wait for it to rest, or jump it.', shield: 'deflect', ww: 40, hh: 80, look: 'spurt' }
 };
 // (round 21) the obstacle artwork ordered per scene (art/obstacles-prompts.md): one file art/<scene>/obstacles.svg, viewBox
 // 0 0 1672 600, 2 units per world px, y = 600 the snow line. Overhead pieces: a level underside at y = 400 (100 px over the
 // snow) over the gap [g0, g1], the support on the right; ropes between two posts at [p0, p1], fixed at y = 290, lowest at
-// y = 370; a rolling thing: an exactly circular ball group and a heap group; timed things: a base and an active column, or
-// a gate post and a gate leaf. While a scene has the file (OBST_FILES, written by the build; debug.obstArt adds scenes for
+// y = 370; a rolling thing: an exactly circular ball group (its heap group is no longer used: round 26); timed things: a base and an active column, or
+// (a gate post and a gate leaf in Barcelona's file are no longer used: round 26). While a scene has the file (OBST_FILES, written by the build; debug.obstArt adds scenes for
 // tests), its hazards take the art's dimensions and draw the art as their core; until a group has loaded, or without the
 // file, the code drawing stands in.
 const OBST_ART = {
   girder: { g: 'girder', gap: [100, 380], mirror: true, level: true, shaft: 520 }, liftrope: { g: 'lift-rope', rope: [80, 800] }, stalactite: { g: 'icicles', gap: [80, 300] }, mooringline: { g: 'mooring-line', rope: [80, 840] },
   icelintel: { g: 'ice-arch', gap: [100, 360], mirror: true }, lowbranch: { g: 'low-branch', gap: [100, 460] }, pergola: { g: 'pergola', gap: [100, 420], mirror: true, level: true, shaft: 500 }, overhang: { g: 'overhang', gap: [100, 400] }, balcony: { g: 'balcony', gap: [100, 420], level: true, shaft: 520, house: true },
-  snowball: { g: 'snowball', heap: 'snow-heap', d: 136 }, iceball: { g: 'ice-ball', heap: 'ice-heap', d: 132 }, barrel: { g: 'barrel', heap: 'cradle', d: 124 }, rollinglog: { g: 'log', heap: 'log-pile', d: 120 }, boulderRoll: { g: 'boulder', heap: 'scree', d: 144 }, lavabomb: { g: 'lava-bomb', heap: 'rock-heap', d: 128 },
-  jet: { base: 'basin', col: 'jet', top: 430, foot: 40 }, irongate: { post: 'gate-post', leaf: 'gate-leaf', leafW: 130, leafTop: 448 }, lavaspurt: { base: 'crack', col: 'spurt', top: 430, foot: 40 }
+  snowball: { g: 'snowball', d: 136 }, iceball: { g: 'ice-ball', d: 132 }, barrel: { g: 'barrel', d: 124 }, rollinglog: { g: 'log', d: 120 }, boulderRoll: { g: 'boulder', d: 144 }, lavabomb: { g: 'lava-bomb', d: 128 },
+  jet: { base: 'basin', col: 'jet', top: 430, foot: 40 }, lavaspurt: { base: 'crack', col: 'spurt', top: 430, foot: 40 }
 };
 const obstOn = (scene) => !!scene && (OBST_FILES.includes(scene) || (Array.isArray(DBG.obstArt) && DBG.obstArt.includes(scene)));
 const obstSrc = (scene, g) => 'art/' + scene + '/obstacles.svg#' + g;
@@ -3062,14 +3186,19 @@ function HZ2_SCENE_KINDS(sc) { return (HZ2_SCENE[sc] || []); }
 function hz2Def(kind, scene) {
   const d = HZ2[kind]; const A = OBST_ART[kind]; if (!A || !obstOn(scene)) return d; const o = Object.assign({}, d, { art: true });
   if (A.gap) o.bw = (A.gap[1] - A.gap[0]) / 2; if (A.rope) { o.len = (A.rope[1] - A.rope[0]) / 2; o.ropeMid = (600 - 370) / 2; o.ropeEnd = (600 - 290) / 2; }
-  if (A.d) o.r = A.d / 4; if (A.col) o.hh = (600 - A.top) / 2; if (A.leaf) { o.hh = (600 - A.leafTop) / 2; o.ww = Math.round(A.leafW / 2 * 0.62); }
+  if (A.d) o.r = A.d / 4; if (A.col) o.hh = (600 - A.top) / 2;
   return o;
 }
-const HZ2_SCENE = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony', 'irongate'], volcanic: ['lavaspurt', 'lavabomb'] };
-for (const sc of Object.keys(BIOME)) if (obstOn(sc)) for (const k of HZ2_SCENE_KINDS(sc)) { const A = OBST_ART[k]; for (const g of [A.g, A.heap, A.base, A.col, A.post, A.leaf]) if (g && BIOME[sc].props) BIOME[sc].props['obs:' + g] = obstSrc(sc, g); }
+const HZ2_SCENE = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
+for (const sc of Object.keys(BIOME)) if (obstOn(sc)) for (const k of HZ2_SCENE_KINDS(sc)) { const A = OBST_ART[k]; for (const g of [A.g, A.base, A.col]) if (g && BIOME[sc].props) BIOME[sc].props['obs:' + g] = obstSrc(sc, g); }
 const HZ2_UNLOCK = { over: 3000, roll: 3900, timed: 4800 }; const HZ2_PAIRS = 6500; // metres (a newcomer reaches ~3 km at 1:00, a skilled rider at ~0:55; then ~1:15, ~1:35, ~2:10) (round 19: from 2100 so the first minute stays as it was)
 const OVER_H = 100; // an overhead piece's underside stands this high over the snow (a riding rider's head is at ~62)
-const ROLL = { k: 0.4, kEasy: 0.32, D: 1.25, tell: 0.8 }; const TIMED = { period: 2.4, on: 0.9, tell: 0.8 };
+// (round 26) ROLL.view: how far ahead of the rider a rolling thing starts to roll. The widest view in use: a 21:9 screen at
+// the widest zoom (0.5 x base: 2000 world px high, 4780 wide), the rider no further left than 16 % of the width (CAM.airMin)
+// -> at most ~4010 px of slope ahead of the rider are in view; 4200 leaves a margin. Fixed: the same on every screen, so
+// the generator, the bots and the fairness monitor see one world. ROLL.behind: how far behind the rider it is removed
+// (the same view shows at most ~2500 px behind the rider, with a chasing giant's wider band)
+const ROLL = { k: 0.4, kEasy: 0.32, D: 1.25, view: 4200, behind: 2700 }; const TIMED = { period: 2.4, on: 0.9, tell: 0.8 };
 const hz2Unlocked = (kind, x) => !!DBG.hz2All || metresAt(x) >= HZ2_UNLOCK[HZ2[kind].fam];
 World.prototype.hz2Seen = function (kind) { return (this.hz2Count || (this.hz2Count = {}))[kind] || 0; };
 // the scene's new kinds available here, the least-met first (a kind's first two meetings come alone, easy, with calm around)
@@ -3098,9 +3227,15 @@ World.prototype.hz2Over = function (c, kind, def, easy) {
   return o;
 };
 World.prototype.hz2Roll = function (c, kind, def, easy) {
-  const k = easy ? ROLL.kEasy : ROLL.k + 0.12 * c.e; const D = c.vr * ROLL.D; /* (faster in the overdrive) */ const meetOff = k / (1 - k) * D; // released when the rider is D away; it meets him ~meetOff further on
+  // the stretch is laid out as before (the meeting point and what follows it are where they were): a clear slope of
+  // D + meetOff. (Round 26) the thing starts at its upper end (x0 - D, where the rider used to be when it was let go)
+  // and rolls the whole of it, set off when the rider is still ROLL.view px before that start; its speed is the share
+  // k of the rider's that brings both to the meeting point together (hz2Step keeps to that share as the rider's speed
+  // changes, so the meeting zone registered here stays exact however the rider rides the approach)
+  const k0 = easy ? ROLL.kEasy : ROLL.k + 0.12 * c.e; const D = c.vr * ROLL.D; /* (a longer stretch, so a faster ball, in the overdrive) */ const meetOff = k0 / (1 - k0) * D;
   const x0 = this.forcedX(c, D + 200); this.runTo(x0 - D - 100, this.flatter(0.22)); this.runTo(x0 + meetOff + c.v * 0.9, this.flatter(0.24));
-  const meet = x0 + meetOff; const o = { fam: 'roll', kind, x0, x: x0, meet, r: def.r, D, k, look: def.look, seed: c.rng(), easy, rel: false, smashed: false, scene: this.cur.id, art: !!def.art };
+  const meet = x0 + meetOff; const xs = x0 - D; const k = (meet - xs) / (ROLL.view + meet - xs);
+  const o = { fam: 'roll', kind, x0: xs, x: xs, meet, r: def.r, D: ROLL.view, k, look: def.look, seed: c.rng(), easy, rel: false, passed: false, vx: 0, vb: 0, smashed: false, scene: this.cur.id, art: !!def.art };
   this.haz2.push(o); o.hz = this.hazard({ type: 'obs', x: meet - def.r, x1: meet + def.r, h: def.r * 2, act: 'full', ref: o, roll: o });
   this.heartArc(meet - 160, meet + 190, 5, 70 + def.r * 2, 40);
   this.clearUntil = Math.max(this.clearUntil, this.jumpLand(c, meet - def.r - c.v * 0.33, 0.2) + c.v * (0.25 + ZONE_SPARE), meet + c.v * 0.5); this.runTo(this.clearUntil, this.flatter(0.22));
@@ -3117,7 +3252,7 @@ World.prototype.hz2Timed = function (c, kind, def, easy) {
 // pairs (from ~2:20): a ground hazard then an overhead one (jump, then stay down), or an overhead one then a timed or rolling one
 World.prototype.hz2Pair = function (c) {
   const ks = (HZ2_SCENE[this.cur.id] || []).filter((k) => hz2Unlocked(k, this.last().x) && this.hz2Seen(k) >= 2); /* (giants never come in a pair) */ const over = ks.find((k) => HZ2[k].fam === 'over'); const other = ks.find((k) => HZ2[k].fam !== 'over');
-  if (over && (!other || c.rng() < 0.5)) { const pk = PAIR_KIND[this.cur.id]; if (pk) this.pObstacles(c, pk, 1, 70, 76, 58, 70); else if (other) this.pHz2(c, other); this.pHz2(c, over); return true; }
+  if (over && (!other || c.rng() < 0.5)) { const pk = PAIR_KIND[this.cur.id]; if (pk) this.pObstacles(c, pk, 1, 70, 76, 58, 70); else if (other) this.pHz2(c, other); else if (this.cur.id === 'barcelona') this.pObstacles(c, 'planter', 1, 60, 64, 62, 76); /* (round 26: the gate is gone; a planter, then the balcony) */ this.pHz2(c, over); return true; }
   if (over && other) { this.pHz2(c, over); this.pHz2(c, other); return true; }
   return false;
 };
@@ -3132,14 +3267,28 @@ World.prototype.hz2Slot = function (c, type, inLine) {
 
 /* ---------------- runtime ---------------- */
 function hz2Phase(o) { if (DBG.hz2On) return { on: true, tell: false, f: 0.5 }; /* (debug) always active */ const ph = ((run ? run.t : 0) + o.phase) % o.period; return { on: ph < o.on, tell: ph > o.period - TIMED.tell, f: ph < o.on ? ph / o.on : ph > o.period - TIMED.tell ? (ph - (o.period - TIMED.tell)) / TIMED.tell : 0 }; }
-// the rolling ones move: on its pile until the rider is D away (wobbling for the 0.8 s before), then down the slope at k x his speed
+// the rolling ones move. (Round 26) set off when the rider is ROLL.view px before its start (out of sight on any screen);
+// from then on its horizontal speed is the rider's times (its way to the meeting point / the rider's way to it), followed
+// smoothly: both arrive there together whatever the rider does on the approach (racing, braking, jumping something
+// else). Close to the meeting it keeps its speed. Once the rider is past it: harmless (hz2Hit), it slows to rest within a
+// few hundred px (never beyond the clear stretch after the meeting point, never catching a braking rider up) and is
+// removed when it is ROLL.behind px behind the rider, far outside any view
 function hz2Step(r, w, dt) {
   for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; if (o.giant) { giantStep(r, w, o, dt); continue; } if (o.fam !== 'roll' || o.smashed) continue;
-    if (!o.rel && o.x0 - r.x < o.D) { o.rel = true; o.vb = Math.max(160, (r.att ? r.att.v : r.grounded ? r.s : r.vx) * o.k); }
-    if (o.rel) { o.x += o.vb * dt * Math.cos(Math.atan(w.slope(o.x))); o.rot = (o.rot || 0) + o.vb * dt / o.r;
-      // (round 19) once the rider is past it, or it has rolled well past where it was meant to meet him, it breaks up in the
-      // snow: it never rolls on into a later stretch where nothing warns of it
-      if (r.x - o.x > 120 || o.x > o.meet + 600) { o.smashed = true; o.gone = true; if (!demo) for (let j = 0; j < 10; j++) spawn(o.x, w.ry(o.x) - o.r, (Math.random() - 0.5) * 260, -Math.random() * 200, 0.6, 2 + Math.random() * 3, 'snow'); } } }
+    if (!o.rel && o.x0 - r.x < o.D) { o.rel = true; o.vx = 0; }
+    if (!o.rel) continue;
+    const vr = Math.max(120, r.att ? r.att.v : r.grounded ? r.s : r.vx);
+    if (!o.passed) {
+      const dr = o.meet - r.x; const db = o.meet - o.x;
+      if (!r.crashed && dr > Math.max(260, vr * 0.3) && db > 20) { const want = vr * db / dr; o.vx = o.vx > 0 ? o.vx + (want - o.vx) * Math.min(1, dt * 5) : want; }
+      else if (!(o.vx > 0)) o.vx = vr * o.k;
+      o.vx = Math.max(o.vx, 90);
+      if (!r.crashed && r.x > o.x + o.r + 30) o.passed = true;
+    } else {
+      o.vx *= Math.exp(-dt * 1.3); if (o.vx < 16 || o.x > o.meet + 420) o.vx = 0; // it runs out in the snow
+      if (r.x - o.x > ROLL.behind) { o.smashed = true; o.gone = true; continue; }
+    }
+    const m = w.slope(o.x); o.x += o.vx * dt; o.vb = o.vx * Math.sqrt(1 + m * m); o.rot = (o.rot || 0) + o.vb * dt / o.r; }
 }
 function hz2Hit(r, w, shield) {
   const hx = r.x + Math.sin(r.ang) * 58; const hy = r.y - Math.cos(r.ang) * 58; const bx = r.x + Math.sin(r.ang) * 26; const by = r.y - Math.cos(r.ang) * 26;
@@ -3147,7 +3296,7 @@ function hz2Hit(r, w, shield) {
     const o = w.haz2[i]; if (o.smashed) continue; let hit = false;
     if (o.giant) { if (giantHitTest(r, w, o)) { crash(r, o.kind); return true; } continue; } // (round 22) a giant roller: the Shield does not stop it
     if (o.fam === 'over') { if (hx < o.x0 || hx > o.x1 || r.att) continue; const u = o.under(hx); hit = hy < u && hy > u - (o.rope ? 400 : o.th + 140); } // the head above the underside: through it
-    else if (o.fam === 'roll') { if (Math.abs(o.x - r.x) > 120 || r.att) continue; const cy = w.ry(o.x) - o.r; const rr = o.r * 0.82; hit = Math.hypot(bx - o.x, by - cy) < rr + 10 || Math.hypot(r.x - o.x, r.y - 4 - cy) < rr + 2; }
+    else if (o.fam === 'roll') { if (o.passed || Math.abs(o.x - r.x) > 120 || r.att) continue; const cy = w.ry(o.x) - o.r; const rr = o.r * 0.82; hit = Math.hypot(bx - o.x, by - cy) < rr + 10 || Math.hypot(r.x - o.x, r.y - 4 - cy) < rr + 2; }
     else { if (Math.abs(o.x - r.x) > 80 || r.att) continue; if (!hz2Phase(o).on) continue; const gy = w.ry(o.x); const top = gy - o.hh * PHYS.hitH; hit = [[bx, by], [r.x, r.y - 4]].some(([px, py]) => Math.abs(px - o.x) < o.ww * 0.5 * PHYS.hitW + 6 && py > top && py < gy + 6); }
     if (!hit) continue;
     if (shield) { hz2Shield(r, o); continue; }
@@ -3155,7 +3304,7 @@ function hz2Hit(r, w, shield) {
   }
   return false;
 }
-// the Shield: wood, ice, rock, snow and lava bombs shatter on its bubble; iron (girder, balcony, gate) and ropes push the
+// the Shield: wood, ice, rock, snow and lava bombs shatter on its bubble; iron (girder, balcony) and ropes push the
 // bubble down and under them; a jet or a spurt splashes off it
 function hz2Shield(r, o) {
   const how = HZ2[o.kind].shield; run.stats.effects.shield++; run.stats.smashes++; addChain(SCORE.smash, how === 'shatter' ? 'Smash' : 'Deflect');
@@ -3204,7 +3353,7 @@ function drawHz2Direct(o, P, t) {
 // underside, a dark under-stroke along a rope, a non-rotating shade and a dark ring on a ball. Bridge-like pieces (mirror)
 // get the art's own support again at their left end, mirrored. False while a group has not loaded (the code drawing stands
 // in). hide: the surroundings only (the contrast check). Measured bounds: a ball is scaled from its measured circle; a
-// column's or gate's hitbox height shrinks to the art's if lower
+// column's hitbox height shrinks to the art's if lower
 function drawHz2Art(o, P, t, w, hide) {
   if (!o.art || !obstOn(o.scene)) return false; const A = OBST_ART[o.kind]; if (!A) return false; const k = 0.5;
   const rec = (g) => { const r = Art.rec(obstSrc(o.scene, g)); return r && r.vb ? r : null; };
@@ -3236,34 +3385,27 @@ function drawHz2Art(o, P, t, w, hide) {
   }
   if (o.fam === 'roll') {
     const rb = rec(A.g); if (!rb) return false; drawRoll(o, P, t, w, 'art');
-    if (rec(A.heap)) { const hx = o.x0 - 30; ctx.save(); ctx.translate(hx, w.ry(hx)); ctx.transform(1, (w.ry(hx + 40) - w.ry(hx - 40)) / 80, 0, 1, 0, 0); put(A.heap, 1450, 600, k); ctx.restore(); } // the heap stays where it was after the ball has gone
     const x = o.x; const gy = w.ry(x); const r = o.r; const cy = gy - r + 2; const vb = rb.vb; const kb = 2 * r / Math.max(1, vb[2]);
     dzShadow(x - r * 0.9, x + r * 0.9, gy, 0.9); // the contact shadow belongs to the snow (drawn with the surroundings)
     if (hide) return true;
-    const pre = !o.rel && R && o.x0 - R.x < o.D + (R.s || 900) * ROLL.tell; const wob = pre ? Math.sin(t * 22) * 3 : 0;
+    const wob = 0; // (round 26: no wobble before it goes; it is rolling whenever it is seen)
     ctx.save(); ctx.translate(x + wob, cy); ctx.rotate(o.rot || 0); put(A.g, vb[0] + vb[2] / 2, vb[1] + vb[3] / 2, kb); ctx.restore();
     // a non-rotating shade (lit from above, darker below) and a dark ring, then the bright rim on the rider's side and the warm line
     const sh = ctx.createLinearGradient(0, cy - r, 0, cy + r); sh.addColorStop(0, 'rgba(20,14,40,0)'); sh.addColorStop(0.45, 'rgba(20,14,40,0.18)'); sh.addColorStop(1, 'rgba(20,14,40,0.62)');
     ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(x + wob, cy, r, 0, TAU); ctx.fill();
     ctx.strokeStyle = dzBody(P, [30, 26, 46], 0.6); ctx.lineWidth = Math.max(4, 2.8 * ow); ctx.beginPath(); ctx.arc(x + wob, cy, r - 1, 0, TAU); ctx.stroke(); ctx.strokeStyle = DZ.warnA; ctx.lineWidth = Math.max(1.2, (o.kind === 'lavabomb' ? 2.2 : 1.1) / ((cam && cam.s) || 1)); ctx.beginPath(); ctx.arc(x + wob, cy, r + 0.5 + ctx.lineWidth / 2, 0, TAU); ctx.stroke(); // (round 23: a thin warm ring, ~1 screen px wider than the dark one; the dark ring carries the contrast) // a warm warning ring outside the dark one: it reads on snow and on a dark backdrop alike
     ctx.strokeStyle = DZ.rim; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x + wob, cy, r - 3, Math.PI * 0.62, Math.PI * 1.38); ctx.stroke(); 
-    if (pre) { ctx.strokeStyle = DZ.warnA; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + r + 8, cy - 10); ctx.lineTo(x + r + 26, cy - 10); ctx.moveTo(x + r + 18, cy - 18); ctx.lineTo(x + r + 26, cy - 10); ctx.lineTo(x + r + 18, cy - 2); ctx.stroke(); }
     return count();
   }
-  // timed: a base and a column that grows on the beat, or a gate post and a leaf that swings across
+  // timed (the fountain jet, the lava spurt): a base and a column that grows on the beat
+  // ((round 26) the gate's post-and-leaf path went with the gate; this branch was cut with it by mistake in the first freeze and is back)
+  if (!A.col) return false;
   const x = o.x; const gy = w.ry(x); const ph = hz2Phase(o);
-  if (A.col) {
-    const rb = rec(A.base); const rc = rec(A.col); if (!rb || !rc) return false; drawTimed(o, P, t, w, 'art'); dzShadow(x - 40, x + 40, gy, 1); if (hide) return true;
-    if (!o.hhChecked) { o.hhChecked = true; o.hh = Math.min(o.hh, (600 - rc.vb[1]) / 2); }
-    ctx.save(); ctx.translate(x, gy); outlined(() => put(A.base, rb.vb[0] + rb.vb[2] / 2, 600, k)); dzStripes(-rb.vb[2] * k / 2, -1.5, rb.vb[2] * k, 3); dzRim(-rb.vb[2] * k / 2, -(600 - rb.vb[1]) * k, 0); ctx.restore();
-    const on = ph.on ? Math.min(1, ph.f * 6) * (ph.f > 0.85 ? (1 - ph.f) / 0.15 : 1) : ph.tell ? 0.08 * ph.f : 0;
-    if (on > 0.01) { ctx.save(); ctx.translate(x, gy); ctx.scale(1, on); outlined(() => put(A.col, rc.vb[0] + rc.vb[2] / 2, 600, k)); ctx.restore(); }
-    return count();
-  }
-  const rp = rec(A.post); const rl = rec(A.leaf); if (!rp || !rl) return false; drawTimed(o, P, t, w, 'art'); dzShadow(x - 50, x + 40, gy, 1); if (hide) return true;
-  if (!o.hhChecked) { o.hhChecked = true; o.hh = Math.min(o.hh, (600 - rl.vb[1]) / 2); }
-  ctx.save(); ctx.translate(x - 50, gy); outlined(() => put(A.post, rp.vb[0], 600, k)); dzRim(0, -(600 - rp.vb[1]) * k, 0); ctx.restore();
-  const shut = ph.on ? 1 : ph.tell ? ph.f : 0; if (shut > 0.02) { ctx.save(); ctx.translate(x - 50 + rp.vb[2] * k, gy); ctx.scale(shut, 1); outlined(() => put(A.leaf, rl.vb[0], 600, k)); ctx.restore(); }
+  const rb = rec(A.base); const rc = rec(A.col); if (!rb || !rc) return false; drawTimed(o, P, t, w, 'art'); dzShadow(x - 40, x + 40, gy, 1); if (hide) return true;
+  if (!o.hhChecked) { o.hhChecked = true; o.hh = Math.min(o.hh, (600 - rc.vb[1]) / 2); }
+  ctx.save(); ctx.translate(x, gy); outlined(() => put(A.base, rb.vb[0] + rb.vb[2] / 2, 600, k)); dzStripes(-rb.vb[2] * k / 2, -1.5, rb.vb[2] * k, 3); dzRim(-rb.vb[2] * k / 2, -(600 - rb.vb[1]) * k, 0); ctx.restore();
+  const on = ph.on ? Math.min(1, ph.f * 6) * (ph.f > 0.85 ? (1 - ph.f) / 0.15 : 1) : ph.tell ? 0.08 * ph.f : 0;
+  if (on > 0.01) { ctx.save(); ctx.translate(x, gy); ctx.scale(1, on); outlined(() => put(A.col, rc.vb[0] + rc.vb[2] / 2, 600, k)); ctx.restore(); }
   return count();
 }
 function drawOver(o, P, t, w, back) { // back: the surroundings only; 'art': the surroundings the delivered art does not bring itself
@@ -3277,9 +3419,8 @@ function drawOver(o, P, t, w, back) { // back: the surroundings only; 'art': the
         ctx.fillStyle = steel; if (!art) ctx.fillRect(L - 12, gL - 250, 18, 262); ctx.fillRect(L - 12, gL - 250, 120, 10); ctx.fillRect(L + 96, gL - 250, 4, 60); ctx.fillRect(L - 60, gL - 250, 50, 10); ctx.fillRect(L - 66, gL - 252, 14, 30);
         ctx.fillStyle = dzBack(P, [60, 70, 84]); ctx.beginPath(); ctx.moveTo(Rr - 40, gR + 14); ctx.lineTo(Rr + 150, gR + 14); ctx.lineTo(Rr + 170, gR - 22); ctx.lineTo(Rr - 56, gR - 22); ctx.closePath(); ctx.fill();
         ctx.fillStyle = steel; if (!art) { ctx.fillRect(Rr - 4, gR - 300, 8, 290); ctx.fillRect(Rr - 30, gR - 240, 60, 5); }
-      } else { // two lattice lift pylons and the lift hut beside the right one
+      } else { // two lattice lift pylons ((round 26) the lift hut beside the right one is gone: a house on the track plane)
         if (!art) for (const px of [L, Rr]) { const g = w.ry(px); ctx.fillStyle = steel; ctx.beginPath(); ctx.moveTo(px - 14, g + 12); ctx.lineTo(px - 5, g - 190); ctx.lineTo(px + 5, g - 190); ctx.lineTo(px + 14, g + 12); ctx.closePath(); ctx.fill(); ctx.fillRect(px - 26, g - 196, 52, 8); ctx.fillStyle = snow; ctx.fillRect(px - 27, g - 200, 54, 4); }
-        ctx.fillStyle = dzBack(P, [120, 80, 60]); ctx.fillRect(Rr + 34, gR - 70, 90, 80); ctx.fillStyle = dzBack(P, [80, 50, 44]); ctx.beginPath(); ctx.moveTo(Rr + 26, gR - 70); ctx.lineTo(Rr + 79, gR - 104); ctx.lineTo(Rr + 132, gR - 70); ctx.closePath(); ctx.fill(); ctx.fillStyle = snow; ctx.fillRect(Rr + 28, gR - 74, 102, 4); ctx.fillStyle = 'rgba(255,214,140,0.9)'; ctx.fillRect(Rr + 50, gR - 50, 18, 16);
       }
       if (back) break;
       // the danger posts in front: striped near their tops, rimmed on the left
@@ -3353,26 +3494,13 @@ function drawOver(o, P, t, w, back) { // back: the surroundings only; 'art': the
       ctx.fillStyle = rgbStr(mixRgb([90, 130, 80], P.dark, 0.3)); ctx.beginPath(); ctx.arc(L + 30, u - th - 16, 10, 0, TAU); ctx.arc(L + 80, u - th - 18, 12, 0, TAU); ctx.fill(); dzStripes(L, u - 6, Rr - L, 6); dzRim(L, u - th - 14, u); ctx.fillStyle = snow; ctx.fillRect(L - 2, u - th - 17, Rr - L, 4); break; }
   }
 }
-// the source uphill of a rolling thing (o.x0: where it sits until it goes): a cornice, a log stack, a barrel rack, a scree chute
-// or a lava vent, striped where the thing leaves it
-function drawRollSource(o, P, w) {
-  const x0 = o.x0; const g = w.ry(x0); const back = (c) => dzBack(P, c);
-  switch (o.look) {
-    case 'snowball': case 'iceball': { ctx.fillStyle = back(o.look === 'iceball' ? [120, 170, 210] : [220, 226, 236]); ctx.beginPath(); ctx.moveTo(x0 - 150, g - 10); ctx.lineTo(x0 - 120, g - 120); ctx.lineTo(x0 - 30, g - 140); ctx.lineTo(x0 + 10, g - 110); ctx.lineTo(x0 + 6, g - 70); ctx.lineTo(x0 + 30, g + 10); ctx.closePath(); ctx.fill(); ctx.fillStyle = rgbStr(P.snowHi); ctx.beginPath(); ctx.moveTo(x0 - 124, g - 118); ctx.lineTo(x0 - 30, g - 144); ctx.lineTo(x0 + 22, g - 112); ctx.lineTo(x0 + 10, g - 104); ctx.lineTo(x0 - 30, g - 132); ctx.closePath(); ctx.fill(); break; }
-    case 'log': { ctx.fillStyle = back([120, 92, 70]); for (let k = 0; k < 5; k++) { const cx = x0 - 120 + (k % 3) * 34 + (k > 2 ? 17 : 0); const cy = g - 14 - (k > 2 ? 30 : 0); ctx.beginPath(); ctx.arc(cx, cy, 17, 0, TAU); ctx.fill(); } ctx.fillRect(x0 - 140, g - 8, 110, 18); break; }
-    case 'barrel': { ctx.fillStyle = back([110, 84, 62]); ctx.fillRect(x0 - 150, g - 96, 10, 108); ctx.fillRect(x0 - 40, g - 96, 10, 108); ctx.fillRect(x0 - 156, g - 100, 132, 8); ctx.fillRect(x0 - 156, g - 48, 132, 6); ctx.fillStyle = back([150, 104, 70]); for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(x0 - 120 + k * 34, g - 66, 15, 0, TAU); ctx.fill(); } break; }
-    case 'boulder': case 'lavabomb': { const lava = o.look === 'lavabomb'; ctx.fillStyle = back(lava ? [70, 40, 46] : [180, 100, 76]); ctx.beginPath(); ctx.moveTo(x0 - 200, g + 10); ctx.lineTo(x0 - 160, g - 150); ctx.lineTo(x0 - 110, g - 160); ctx.lineTo(x0 - 40, g - 40); ctx.lineTo(x0 + 24, g + 10); ctx.closePath(); ctx.fill(); if (lava) { ctx.fillStyle = 'rgba(255,130,40,0.8)'; ctx.fillRect(x0 - 150, g - 156, 34, 6); } else { ctx.fillStyle = rgbStr(P.dark, 0.25); for (let k = 0; k < 6; k++) ctx.fillRect(x0 - 150 + k * 18, g - 130 + k * 22, 12, 6); } break; }
-  }
-  dzStripes(x0 - 46, g + 2, 40, 5);
-}
+// (round 26: the source uphill of a rolling thing (a cornice, a log stack, a barrel rack, a scree chute, a lava vent) is no
+// longer drawn: the thing is rolling down the open slope whenever it is in view)
 function drawRoll(o, P, t, w, back) {
-  const x = o.x; const gy = w.ry(x); const cy = gy - o.r + 2; const r = o.r; const pre = !o.rel && R && o.x0 - R.x < o.D + (R.s || 900) * ROLL.tell; const wob = pre ? Math.sin(t * 22) * 3 : 0;
-  if (back !== 'art') drawRollSource(o, P, w); // the art brings its own heap
-  if (o.rel) { ctx.fillStyle = rgbStr(P.dark, 0.22); for (let xx = o.x0; xx < x - r; xx += 14) { const g = w.ry(xx); ctx.fillRect(xx, g - 1, 9, 3); } } // its track on the snow
-  if (!o.rel && back !== 'art') { ctx.fillStyle = dzBack(P, o.look === 'lavabomb' ? [60, 36, 40] : o.look === 'barrel' || o.look === 'log' ? [110, 84, 64] : [210, 214, 226]); ctx.beginPath(); ctx.ellipse(o.x0 - 30, gy + 6, 54, 20, 0, Math.PI, TAU); ctx.fill(); }
+  const x = o.x; const gy = w.ry(x); const cy = gy - o.r + 2; const r = o.r; const wob = 0;
+  if (o.rel) { ctx.fillStyle = rgbStr(P.dark, 0.22); for (let xx = Math.max(o.x0, x - 520); xx < x - r; xx += 14) { const g = w.ry(xx); ctx.fillRect(xx, g - 1, 9, 3); } } // its track on the snow (the last stretch of it)
   dzShadow(x - r * 0.9, x + r * 0.9, gy, 0.9); // the contact shadow belongs to the snow
   if (back) return;
-  if (pre) { ctx.strokeStyle = DZ.warnA; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + r + 8, cy - 10); ctx.lineTo(x + r + 26, cy - 10); ctx.moveTo(x + r + 18, cy - 18); ctx.lineTo(x + r + 26, cy - 10); ctx.lineTo(x + r + 18, cy - 2); ctx.stroke(); } // the tell: it wobbles, an arrow shows where it will go
   ctx.save(); ctx.translate(x + wob, cy); ctx.rotate(o.rot || 0);
   switch (o.look) {
     case 'snowball': ctx.fillStyle = dzBody(P, [140, 150, 186], 0.48); ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill(); ctx.fillStyle = dzBody(P, [150, 160, 186], 0.3); ctx.beginPath(); ctx.arc(6, 8, r * 0.6, 0, Math.PI); ctx.fill(); ctx.strokeStyle = dzBody(P, [120, 130, 160], 0.3); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0.4, 2.2); ctx.stroke(); break;
@@ -3386,7 +3514,7 @@ function drawRoll(o, P, t, w, back) {
   // the rim on the side the rider comes from, a warm warning line round the rest
   ctx.strokeStyle = DZ.rim; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x + wob, cy, r - 1, Math.PI * 0.62, Math.PI * 1.38); ctx.stroke();
   ctx.strokeStyle = DZ.warnA; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x + wob, cy, r + 1, Math.PI * 1.45, Math.PI * 2.55); ctx.stroke();
-  if (o.rel && o.look !== 'lavabomb') { ctx.fillStyle = rgbStr(P.snowHi, 0.6); for (let k = 0; k < 3; k++) { const f = ((t * 4 + k / 3) % 1); ctx.beginPath(); ctx.arc(x - r - f * 40, gy - 4 - f * 16, 4 + f * 4, 0, TAU); ctx.fill(); } } // spray behind it
+  if (o.rel && o.vb > 40 && o.look !== 'lavabomb') { ctx.fillStyle = rgbStr(P.snowHi, 0.6); for (let k = 0; k < 3; k++) { const f = ((t * 4 + k / 3) % 1); ctx.beginPath(); ctx.arc(x - r - f * 40, gy - 4 - f * 16, 4 + f * 4, 0, TAU); ctx.fill(); } } // spray behind it
 }
 function drawTimed(o, P, t, w, back) {
   const x = o.x; const gy = w.ry(x); const ph = hz2Phase(o); const h = o.hh;
@@ -3399,16 +3527,6 @@ function drawTimed(o, P, t, w, back) {
       ctx.fillStyle = rgbStr(mixRgb([150, 200, 220], P.snowHi, 0.3)); ctx.fillRect(x - 66, gy - 21, 132, 4); dzStripes(x - 74, gy - 10, 148, 6); dzRim(x - 80, gy - 18, gy + 8);
       if (ph.on) { const k = Math.min(1, ph.f * 6) * (ph.f > 0.85 ? (1 - ph.f) / 0.15 : 1); ctx.fillStyle = rgbStr(mixRgb([140, 200, 236], P.snowHi, 0.2), 0.92); ctx.beginPath(); ctx.moveTo(x - 10, gy - 18); ctx.lineTo(x - 16, gy - h * k); ctx.quadraticCurveTo(x, gy - h * k - 22, x + 16, gy - h * k); ctx.lineTo(x + 10, gy - 18); ctx.closePath(); ctx.fill(); ctx.fillStyle = DZ.rim; ctx.fillRect(x - 15, gy - h * k, 2.5, h * k - 18); ctx.fillStyle = rgbStr(P.snowHi, 0.8); for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(x + (i - 2) * 10, gy - h * k - 6 + Math.abs(i - 2) * 6, 5, 0, TAU); ctx.fill(); } }
       else if (ph.tell) { ctx.fillStyle = rgbStr(P.snowHi, 0.9); for (let i = 0; i < 4; i++) { const f = ((t * 4 + i / 4) % 1); ctx.beginPath(); ctx.arc(x + (i - 1.5) * 9, gy - 20 - f * (10 + 30 * ph.f), 3 + 2 * ph.f, 0, TAU); ctx.fill(); } }
-      break; }
-    case 'gate': { // a gateway in a garden wall: wall on both sides, an arch high above (clear of a jump), the leaf swings shut on a beat
-      if (back === 'art') break; // (round 22) the delivered art stands alone: no code statue, walls or fissures beside it
-      const wall = dzBack(P, [210, 160, 130]); ctx.fillStyle = wall; ctx.fillRect(x - 170, gy - 120, 120, 132); ctx.fillRect(x + 48, gy - 120, 120, 132); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(x - 172, gy - 124, 124, 5); ctx.fillRect(x + 46, gy - 124, 124, 5);
-      ctx.fillStyle = wall; ctx.beginPath(); ctx.moveTo(x - 50, gy - 230); ctx.quadraticCurveTo(x, gy - 280, x + 48, gy - 230); ctx.lineTo(x + 48, gy - 214); ctx.quadraticCurveTo(x, gy - 262, x - 50, gy - 214); ctx.closePath(); ctx.fill();
-      if (back) break;
-      dzShadow(x - 50, x + 48, gy, 1); ctx.fillStyle = dzBody(P, [186, 136, 100], 0.34); ctx.fillRect(x - 50, gy - 230, 22, 242); ctx.fillRect(x + 34, gy - 230, 14, 242); dzStripes(x - 50, gy - h - 20, 22, 10); dzRim(x - 50, gy - 230, gy + 10);
-      const open = ph.on ? 0 : ph.tell ? 1 - ph.f : 1; const wd = lerp(o.ww + 28, 8, open); const iron = dzBody(P, [40, 34, 50], 0.5); ctx.fillStyle = iron; ctx.fillRect(x - 30, gy - h, wd, 6); ctx.fillRect(x - 30, gy - h * 0.45, wd, 4); ctx.fillRect(x - 30, gy - 10, wd, 4);
-      ctx.strokeStyle = iron; ctx.lineWidth = 2.5; ctx.beginPath(); for (let k = 0; k <= 4; k++) { const xx = x - 30 + wd * k / 4; ctx.moveTo(xx, gy - h); ctx.lineTo(xx, gy - 6); } ctx.stroke(); if (wd > 20) dzStripes(x - 30, gy - h - 6, wd, 6);
-      if (ph.tell || ph.on) { ctx.fillStyle = rgbStr([255, 90, 60], 0.55 + 0.4 * Math.sin(t * 20)); ctx.beginPath(); ctx.arc(x - 39, gy - h - 34, 6, 0, TAU); ctx.fill(); } // a warning lamp on the post
       break; }
     case 'spurt': { // a fissure field: smaller glowing cracks around, the big one in the middle spurts lava on a beat
       if (back === 'art') break; // (round 22) the delivered art stands alone: no code statue, walls or fissures beside it
@@ -3698,7 +3816,7 @@ function resetWorld(look, isDemo) {
     recordBest: 0, recordName: '', celebrated: false, pbShown: false, myBest: 0, over: false,
     seg: world.segAt(0), biomesDone: 0, chain: { pts: 0, n: 0, items: [] }, chainShowT: 0, callout: null,
     flags: [], lastControlT: 0,
-    stats: { biomes: [first], biomeT: { [first]: 0 }, connectors: [], loops: 0, perfectLoops: 0, banks: 0, banked: 0, chainsLost: 0, flagsPassed: 0, nearMisses: 0,
+    stats: { biomes: [first], biomeT: { [first]: 0 }, connectors: [], loops: 0, banks: 0, banked: 0, chainsLost: 0, flagsPassed: 0, nearMisses: 0,
       flips: 0, grabs: 0, grabFlips: 0, grinds: 0, grindKinds: {}, iceBreaks: 0, iceRuns: 0, steamLifts: 0, kickers: 0, cliffDrops: 0, gapsCleared: {}, smashes: 0,
       upgrades: {}, effects: { magnet: 0, shield: 0 },
       unfair: [], boosts: 0, hazardsMet: 0, hazardsPassed: 0, bigAirs: 0, bestAir: 0, firstLoopT: null,
@@ -3771,15 +3889,8 @@ function controlStep(r, dt) {
   r.brakeOn = brake && !r.crashed && r.grounded && !r.att;
   r.tuck = want && !Ctl.cancel && !r.brakeOn && !r.crashed && (r.grounded || (r.att && r.att.p.mode !== 'loop'));
 }
-function loopTap(r) {
-  const A = r.att; if (!A.tapped && A.s >= A.p.ringS0 && A.s <= A.p.ringS1) {
-    A.tapped = true; addChain(SCORE.perfectLoop, 'Perfect loop'); run.stats.perfectLoops++;
-    if (!demo) { popup('Perfect loop!', r.x, r.y - 60, '#ffcf5a'); Sound.chain(6); }
-    for (let i = 0; i < 18; i++) spawn(r.x, r.y, (Math.random() - 0.5) * 340, (Math.random() - 0.5) * 340, 0.7, 2.5, 'spark');
-  }
-}
-function onPress(r) { // a press: in the loop its tap; otherwise the hold starts (the race)
-  if (r.crashed) return; run.lastControlT = run.t; if (r.att && r.att.p.mode === 'loop') loopTap(r);
+function onPress(r) { // a press: the hold starts (the race); (round 26) in the loop a press does nothing, there is no tap at its top any more
+  if (r.crashed) return; run.lastControlT = run.t;
 }
 function onRelease(r) { // the release: the jump (Version 23)
   if (r.crashed || (r.att && r.att.p.mode === 'loop')) return;
@@ -4016,13 +4127,13 @@ function land(r, gy) {
 }
 function attach(r, p, s, v) {
   if (p.mode !== 'loop' && !p.bounce) v = Math.max(v, vMinAt(r.x) * 0.95); // (round 21) a braked rider takes a rail or a deck at no less than the speed it was built for
-  r.att = { p, s, v, tapped: false, dist: 0, t0: run ? run.t : 0 }; p.used = true;
+  r.att = { p, s, v, dist: 0, t0: run ? run.t : 0 }; p.used = true;
   r.grounded = false; r.angV = 0; r.coyote = 0;
   if (p.mode === 'loop') { if (run.stats.firstLoopT == null) run.stats.firstLoopT = Math.round(run.t * 10) / 10; if (!demo) Sound.whoosh(); }
 }
 const PATH_NAMES = { deck: 'Deck grind', liftCable: 'Cable ride', roof: 'Rooftop ride', iceArch: 'Ice arch ride', inrun: 'In-run', shipDeck: 'Deck ride', walkway: 'Walkway ride', glassRoof: 'Glass roof ride', aqueduct: 'Aqueduct ride', track: 'Track grind', pipe: 'Pipe grind', iceDeck: 'Ice bridge ride', tube: 'Tube ride', wallFace: 'Wall ride', rope: 'Rope bridge', slopeRail: 'Rail grind', bench: 'Bench grind', railing: 'Rail grind', balustrade: 'Balustrade grind', mosaic: 'Mosaic grind', gunwale: 'Deck grind', log: 'Log ride', arch: 'Arch ride', rockbridge: 'Rock bridge', aurora: 'Aurora ride' };
 function catchPath(r, p, s) {
-  if (p.bounce) { bounceOff(r, p); return; } // (round 19) an awning or a snow-laden fir top throws the rider on
+  if (p.bounce) { bounceOff(r, p); return; } // (round 19) an awning throws the rider on
   landingTricks(r, 0);
   const sp = Math.max(Math.hypot(r.vx, r.vy) * 0.85, 320);
   r.overGap = null; r.skiFrom = null; attach(r, p, s, sp); r.rot = 0; r.rotF = 0; r.airT = 0; r.squash = 0.15; r.grabT = 0;
@@ -4233,7 +4344,7 @@ function crashStep(r, dt) {
 }
 /* ---------------- first meeting with each hazard kind: a one-line hint (remembered per browser) ---------------- */
 const GORGE_KINDS = ['crevasse', 'canyon', 'lava', 'stream', 'floe', 'jetty', 'deck', 'quay', 'steps', 'harbour', 'inlet'];
-const HAZ_NAMES = { giantX: 'giant roller', giantC: 'giant roller', girder: 'girder', liftrope: 'lift rope', stalactite: 'icicles', mooringline: 'mooring line', icelintel: 'ice arch', lowbranch: 'branch', pergola: 'pergola', overhang: 'overhang', balcony: 'balcony', snowball: 'snowball', iceball: 'ice ball', barrel: 'barrel', rollinglog: 'rolling log', boulderRoll: 'boulder', lavabomb: 'lava bomb', jet: 'fountain jet', irongate: 'gate', lavaspurt: 'lava spurt', bollard: 'bollard', rock: 'rock', boulder: 'boulder', lavarock: 'lava rock', stump: 'stump', iceblock: 'ice block', crystal: 'crystal', mooring: 'mooring post', planter: 'planter', statue: 'statue', fountain: 'fountain', topiary: 'hedge', branch: 'branch', icicles: 'icicles', crevasse: 'crevasse', canyon: 'canyon', lava: 'glowing crack', stream: 'stream', floe: 'gap between the floes', jetty: 'gap in the jetty', deck: 'gap to the boat', quay: 'gap in the quay', steps: 'steps' };
+const HAZ_NAMES = { giantX: 'giant roller', giantC: 'giant roller', girder: 'girder', liftrope: 'lift rope', stalactite: 'icicles', mooringline: 'mooring line', icelintel: 'ice arch', lowbranch: 'branch', pergola: 'pergola', overhang: 'overhang', balcony: 'balcony', snowball: 'snowball', iceball: 'ice ball', barrel: 'barrel', rollinglog: 'rolling log', boulderRoll: 'boulder', lavabomb: 'lava bomb', jet: 'fountain jet', lavaspurt: 'lava spurt', bollard: 'bollard', rock: 'rock', boulder: 'boulder', lavarock: 'lava rock', stump: 'stump', iceblock: 'ice block', crystal: 'crystal', mooring: 'mooring post', planter: 'planter', statue: 'statue', fountain: 'fountain', topiary: 'hedge', branch: 'branch', icicles: 'icicles', crevasse: 'crevasse', canyon: 'canyon', lava: 'glowing crack', stream: 'stream', floe: 'gap between the floes', jetty: 'gap in the jetty', deck: 'gap to the boat', quay: 'gap in the quay', steps: 'steps' };
 let seenKinds = null;
 function firstMeetHint(h) {
   if (demo || !h.ref) return;
@@ -4271,7 +4382,7 @@ function fairness(r, w) {
   for (let i = 0; i < w.hz.length; i++) { const h = w.hz[i]; if (h.x1 >= r.x) break; if (!h.passedR) { h.passedR = true; run.stats.hazardsPassed++; run.lastHzT = run.t; } }
   for (let i = 0; i < w.hz.length; i++) {
     const h = w.hz[i]; if (h.seen || h.x1 < r.x) continue;
-    if (h.x - 20 > right) break;
+    if ((h.roll && !h.roll.smashed ? Math.min(h.x, h.roll.x - h.roll.r) : h.x) - 20 > right) break; // (round 26: a rolling thing counts as met when the thing itself rolls into view)
     h.seen = true; run.stats.hazardsMet++; { const mb = run.stats.metBy || (run.stats.metBy = {}); const k = h.ref && h.ref.kind ? h.ref.kind : h.type === 'gap' ? 'gap:' + (h.pat || '').split('.').pop() : h.type; mb[k] = (mb[k] || 0) + 1; } firstMeetHint(h); // (round 23) what each run met, by kind
     if (h.paired) continue;
     const al = actLead(h, v); if (al < 0) continue;
@@ -4341,7 +4452,7 @@ function pilotStep(r, w, dt) {
   const HP = humanProfile(); const flipsOn = !demo && (DBG.autopilot === true || (HP && HP.tricks > 0));
   const v = Math.max(300, r.att ? r.att.v : r.grounded ? r.s : Math.hypot(r.vx, r.vy));
   const P = Pilot;
-  if (r.att && r.att.p.mode === 'loop' && !r.att.tapped && (P.target || P.tapLeft > 0)) { P.target = null; P.tapLeft = 0; P.down = false; } // (round 23) a hold or tap carried into the loop let go of first, so the apex tap is a fresh press (it was missed when a hold ran on through the ring)
+  if (r.att && r.att.p.mode === 'loop' && (P.target || P.tapLeft > 0)) { P.target = null; P.tapLeft = 0; P.down = false; } // (round 26: nothing to tap in the loop; the bot lets go) (round 23) a hold or tap carried into the loop let go of first, so the apex tap is a fresh press (it was missed when a hold ran on through the ring)
   if (P.tapLeft > 0) { P.tapLeft--; P.down = P.tapLeft > 0; return; }
   const tap = (n) => { P.down = true; P.tapLeft = n || 2; P.target = null; };
   // 'tapper': plays like the safe bot but never holds Space (no tuck): every jump is a brief tap released where the hold would be
@@ -4365,7 +4476,7 @@ function pilotStep(r, w, dt) {
   }
   if (r.att) {
     P.rot = 0; const A = r.att; const p = A.p;
-    if (p.mode === 'loop') { P.down = !A.tapped && A.s > (p.ringS0 + p.ringS1) / 2 - 30 && A.s <= p.ringS1; return; }
+    if (p.mode === 'loop') { P.down = false; return; }
     P.down = false;
     const xe = p.bx1 + p.ox;
     if (DBG.autopilot === 'rails') return;
@@ -4405,7 +4516,7 @@ function pilotStep(r, w, dt) {
   P.plan = null; P.rot = 0;
   // grounded: next hazard or line ahead
   const shield = upKind() === 'shield'; // with the shield, ride straight through obstacles
-  let h = null; for (let i = 0; i < w.hz.length; i++) { const q = w.hz[i]; if (q.giant) continue; /* (handled above) */ if (q.x1 + 10 > r.x && !(q.type === 'obs' && (q.ref.smashed || shield))) { h = q; break; } }
+  let h = null; for (let i = 0; i < w.hz.length; i++) { const q = w.hz[i]; if (q.giant) continue; /* (handled above) */ if (q.x1 + 10 > r.x && !(q.type === 'obs' && (q.ref.smashed || q.ref.passed || shield))) { h = q; break; } }
   let off = 0; // human bots: a hazard exists for them only after it is in view and the reaction time has passed
   // (round 19) an overhead piece ahead: no jump that would still be in the air under it (the next ground hazard, if it comes
   // first, is jumped as usual: its landing zone ends before the overhead piece); debug.wrongHaz / a human bot's misjudgment:
@@ -4732,6 +4843,18 @@ function drawBackdrop(t, dt) {
   list.sort((a, b) => a.L.depth - b.L.depth);
   for (let i = 0; i < list.length; i++) if (!SKIP.has('L' + i)) drawLayerRT(list[i], bl, P, t); // depth haze: see hazedPalette
   if (bl.fog > 0.01 && !SKIP.has('fog')) fogBank(P, bl, hy, B.V);
+  if (B.frameN % 20 === 0) prewarmLayers();
+}
+// (round 26) the strips and foreground pieces of the current and the next scene are scaled as soon as their files are in,
+// at the sizes this view draws them (Art.get: decoded and scaled off the main thread): nothing of the next scene is first
+// decoded when its boundary comes into view. A foreground piece is only asked for once here (its size follows the zoom)
+function prewarmLayers() {
+  const B = Backdrop;
+  for (const id of Art.recent) for (const r of B.rt) {
+    if (r.b !== id || !r.L.src) continue; const L = r.L;
+    if (r.fg && L.srcs.every((q) => { const rc = Art.imgs.get(q); return !rc || rc.scaled.size || rc.pending.size; })) continue;
+    layerImgs(L, { h: L.height * (L.screenHeight ? H : B.V), rs: r.fg ? Math.ceil(Math.pow(B.zr, 0.75) * 4) / 4 : 1 }, id);
+  }
 }
 function nearSeg(id) { const S = world.segs; for (let i = 0; i < S.length; i++) if (S[i].id === id && S[i].x1 > cam.trackX - 20000 && S[i].x0 < cam.trackX + 20000) return true; return false; }
 function drawForeground(t) {
@@ -4874,7 +4997,7 @@ function layerImgs(L, c, b) {
   const rs = c.rs || 1;
   for (const [src, rec] of recs) {
     const ih = c.h * rec.img.naturalHeight / maxH; const img = (L.shade ? Art.get(src, ih * DPR * rs, BIOME[b].P.dark, L.shade, rs !== 1, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor) : Art.get(src, ih * DPR * rs, BIOME[b].P.haze, L.haze, rs !== 1, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor)); if (!img) return null;
-    out.push({ src, img, iw: ih * img.width / img.height, ih });
+    out.push({ src, img, iw: ih * img.width / img.height, ih, fade: L.fadeBase || 0 });
   }
   return out;
 }
@@ -4983,8 +5106,20 @@ function fgFade(c, key, x, y, w, h, im) {
   return a;
 }
 // is any of the piece's pixels opaque inside the box (fractions of its width / height)? (a coarse alpha grid made once per drawing)
+// (round 26) the grid comes from the picture itself, made at load off the frame (Art.grid; the fade at its foot is applied
+// here). Before, it was read from the scaled GPU canvas on the frame that first drew the piece: that read waited for the
+// card to raster everything queued (the 0.5 s stall at the first tree of a scene). The old way remains for debug.artBitmap false
 const fgGrid = new WeakMap();
 function fgSolid(im, u0, u1, v0, v1) {
+  if (Art.bmp) {
+    const A = Art.grid(im.src); if (!A) return true; /* being made (a frame or two): counts as solid */
+    if (A.a) {
+      const n = A.n; const m = A.m; const fd = im.fade || 0;
+      const i0 = Math.max(0, Math.floor(clamp(u0, 0, 1) * n)); const i1 = Math.min(n - 1, Math.floor(clamp(u1, 0, 1) * n)); const j0 = Math.max(0, Math.floor(clamp(v0, 0, 1) * m)); const j1 = Math.min(m - 1, Math.floor(clamp(v1, 0, 1) * m));
+      for (let j = j0; j <= j1; j++) { const v = (j + 0.5) / m; const f = fd > 0 && v > 1 - fd ? 1 - (v - (1 - fd)) / fd : 1; for (let i = i0; i <= i1; i++) if (A.a[j * n + i] * f > 90) return true; }
+      return false;
+    }
+  }
   let G = fgGrid.get(im.img);
   if (!G) { G = { n: 24, m: 24, a: null }; try { const cv = document.createElement('canvas'); cv.width = G.n; cv.height = G.m; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im.img, 0, 0, G.n, G.m); const d = g.getImageData(0, 0, G.n, G.m).data; G.a = new Uint8Array(G.n * G.m); for (let i = 0; i < G.n * G.m; i++) G.a[i] = d[i * 4 + 3] > 90 ? 1 : 0; } catch (e) { G.a = null; } fgGrid.set(im.img, G); }
   if (!G.a) return true;
@@ -5100,7 +5235,7 @@ function drawQuay(g, c, x0, x1, qh, holes) {
 // arch openings along the bottom edge of a hero image (transparent runs of its last rows), as screen spans
 const openingsCache = new WeakMap();
 function heroOpenings(img, hx0, hw) {
-  let runs = openingsCache.get(img);
+  let runs = img._open || openingsCache.get(img); // (round 26) _open: read from the bitmap when the size was made (Art.get), not from the GPU canvas on a frame
   if (!runs) {
     runs = [];
     try {
@@ -5794,7 +5929,7 @@ function propSrc(kind, x, seed) {
 }
 function propImg(kind, x, h, seed) {
   const src = propSrc(kind, x, seed); if (!src) return null;
-  const px = Math.max(8, h * cam.s * DPR); return Art.get(src, Math.ceil(Math.pow(2, Math.ceil(Math.log2(px) * 4) / 4))); // geometric buckets (19 %), drawn scaled down: few re-rasters while the camera zooms
+  const px = Math.max(8, h * cam.s * DPR); const sz = Math.ceil(Math.pow(2, Math.ceil(Math.log2(px) * 4) / 4)); return PROP_TINT ? Art.get(src, sz, PROP_TINT.rgb, PROP_TINT.a, true) : Art.get(src, sz); // geometric buckets (19 %), drawn scaled down: few re-rasters while the camera zooms
 }
 
 /* ---------------- terrain ---------------- */
@@ -5949,7 +6084,8 @@ function drawTerrainTiles(x0, x1, yBot, s) {
    terrain tiles. wlDraw(owner, sig, P, paint): `paint` draws the thing in world coordinates with the global ctx; it runs
    once against a recorder that only notes where it draws (per 400-px tile column, so each tile's canvas is just as tall
    as what is in it), then once per tile into that tile's canvas, and after that the tiles are blitted. Re-rendered when
-   the tile scale moves (stale tiles: WL.budget per frame), when artwork arrives (Art.stats) or `sig` changes; not
+   the tile scale moves (stale tiles: WL.budget per frame), when a picture it uses arrives or gets a new size (round 26:
+   the sources its painting asked about, and their change counts Art.ver; before, any picture arriving anywhere) or `sig` changes; not
    used while the palette is moving at a biome boundary (wlDraw returns false: the caller draws directly). Tiles abut
    exactly (the source rectangle leaves out the 1 px border): Chromium does not anti-alias the edges of an upright
    image, so every pixel is drawn once, translucent drawings included. WLPART: 0 everything (direct), 1 the static part
@@ -6011,16 +6147,18 @@ function wlRender(c, t, i, yb, paint, pal) {
   const cv = t.c; cv.width = Math.ceil(sw) + 2; cv.height = ch; const g = cv.getContext('2d', WL.soft ? { willReadFrequently: true } : undefined);
   for (const key of WL_STATE) g[key] = ctx[key];
   g.setTransform(k, 0, 0, k, 1 - i * TW * k, -top * k);
-  const saved = ctx; const part = WLPART; ctx = g; WLPART = 1; try { paint(); } finally { ctx = saved; WLPART = part; }
+  const saved = ctx; const part = WLPART; const tr = Art.track = new Set(); ctx = g; WLPART = 1; try { paint(); } finally { ctx = saved; WLPART = part; Art.track = null; }
+  if (tr.size) { if (!c.deps) c.deps = []; for (const q of tr) if (!c.deps.includes(q)) { c.deps.push(q); c.av += Art.ver(q); } } // a source only this tile's painting asked about
   t.ts = ts; t.k = k; t.top = top; t.sw = sw; t.ver = c.ver; t.pal = pal; t.dpr = DPR; WL.renders++; return t;
 }
 function wlDraw(o, sig, P, paint) {
   const bl = Backdrop.blend; if (!WL.on || WLPART !== 0 || !bl || P !== BIOME[bl.A].P || !(TT.ts > 0)) return false;
-  const art = Art.stats.loaded + Art.stats.scaled + Art.stats.failed; let c = o._wl;
-  if (!c || c.sig !== sig || c.art !== art || c.world !== world) {
-    const rec = wlRec(WL.TW); const saved = ctx; const part = WLPART; ctx = rec.ctx; WLPART = 1; try { paint(); } catch (e) { rec.bad = true; } finally { ctx = saved; WLPART = part; }
+  let c = o._wl; let av = 0; if (c && c.deps) for (let i = 0; i < c.deps.length; i++) av += Art.ver(c.deps[i]);
+  if (!c || c.sig !== sig || c.av !== av || c.world !== world) {
+    const rec = wlRec(WL.TW); const saved = ctx; const part = WLPART; const tr = Art.track = new Set(); ctx = rec.ctx; WLPART = 1; try { paint(); } catch (e) { rec.bad = true; } finally { ctx = saved; WLPART = part; Art.track = null; }
     if (!c) c = o._wl = { tiles: new Map(), ver: 0 };
-    c.sig = sig; c.art = art; c.world = world; c.B = rec.B; c.pad = rec.pad; c.bad = rec.bad; c.ver++;
+    c.deps = tr.size ? Array.from(tr) : null; av = 0; if (c.deps) for (let i = 0; i < c.deps.length; i++) av += Art.ver(c.deps[i]);
+    c.sig = sig; c.av = av; c.world = world; c.B = rec.B; c.pad = rec.pad; c.bad = rec.bad; c.ver++;
   }
   if (c.bad) return false;
   WL.owners.add(o); c.used = WL.frame;
@@ -6070,18 +6208,8 @@ function sprite(key, hw, hh, paint) {
   return q;
 }
 function drawSprite(q, x, y, sc) { ctx.drawImage(q.c, x - q.hw * sc, y - q.hh * sc, 2 * q.hw * sc, 2 * q.hh * sc); }
-// small marks on the snow so the ground visibly moves at speed
-function drawSurfaceMarks(P, x0, x1, s) {
-  const w = world; const step = 38; const i0 = Math.floor(x0 / step); const i1 = Math.ceil(x1 / step);
-  const shadeC = rgbStr(mixRgb(P.snowTop, P.body, 0.45), 0.7); const hiC = rgbStr(P.snowHi, 0.9);
-  for (let i = i0; i <= i1; i++) {
-    const hsh = hash(i * 1.37); if (hsh > 0.55) continue; const x = i * step + hash(i * 2.1) * step;
-    if (w.inGap(x)) continue; const y = w.ry(x); const m = w.slope(x);
-    if (hsh < 0.25) { ctx.strokeStyle = shadeC; ctx.lineWidth = 1.6 / s; const d = 4 + hash(i * 3.3) * 9; const L = 10 + hash(i * 4.4) * 22; ctx.beginPath(); ctx.moveTo(x, y + d); ctx.lineTo(x + L, y + d + L * m); ctx.stroke(); }
-    else if (hsh < 0.4) { ctx.fillStyle = hiC; ctx.fillRect(x, y + 2 + hash(i) * 8, 2.4 / s + 1, 2.4 / s + 1); }
-    else { ctx.fillStyle = shadeC; ctx.beginPath(); ctx.ellipse(x, y + 1, 6 + hash(i * 5) * 6, 1.8, Math.atan(m), 0, TAU); ctx.fill(); }
-  }
-}
+// (round 26) drawSurfaceMarks (ovals, strokes and specks on the snow) was never called since round 25 and is removed: the
+// only marks drawn on the ground were the shoreline connector's (drawConnectorFX), which now read as snow
 /* ---------------- terrain breaks ----------------
  * We look at the slope from the front-left and slightly above: the body fill is the hill's front face and the snow band
  * its top surface (the ride line is the back edge, the band's lower edge the front edge). That is all the depth there
@@ -6364,24 +6492,25 @@ function drawLoop(p, P, t) {
   const glowA = 0.4 + 0.2 * Math.sin(t * 3);
   if (!wlDraw(p, p.ox + '|' + p.drift, P, frame)) frame();
   ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = glowA; if (!wlDraw(p.wlG || (p.wlG = {}), p.ox + '|' + p.drift, P, () => line(1))) { ctx.globalAlpha = 1; line(glowA); } ctx.restore();
-  p.at(p.topS, TMP); const rx = TMP.x + TMP.ty * 30; const ry = TMP.y - TMP.tx * 30;
-  const done = R && R.att && R.att.p === p && R.att.tapped; const pulse = 1 + 0.08 * Math.sin(t * 8);
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  const gl = ctx.createRadialGradient(rx, ry, 10, rx, ry, 62); gl.addColorStop(0, 'rgba(255,207,90,0)'); gl.addColorStop(0.7, `rgba(255,138,31,${done ? 0.6 : 0.3})`); gl.addColorStop(1, 'rgba(255,207,90,0)');
-  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(rx, ry, 62, 0, TAU); ctx.fill(); ctx.restore();
-  ctx.strokeStyle = done ? '#fff1c4' : RIDE; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(rx, ry, 40 * pulse, 0, TAU); ctx.stroke();
-  ctx.fillStyle = RIDE; ctx.font = "500 20px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if (!done) ctx.fillText('TAP', rx, ry);
 }
 /* ---------------- decor, ceiling, connectors, vents ---------------- */
 // decor never stands on the riding line: it stands just behind the snow edge (only its foot hidden by the
 // terrain, drawn after it), smaller and hazed
-const DECOR_SINK = 8; const DECOR_SCALE = 0.82; const LAMP_SINK = 6; // lamp posts: full height, ~2.2x rider, just behind the snow edge
+// (round 26) The back plane. Nothing harmless stands on the riding line looking like a thing to jump: harmless standing
+// pieces are drawn before the terrain (the snow edge covers their feet), smaller, sunk, and tinted towards their scene's
+// haze (baked into the scaled drawing, Art.get), so they sit with the backdrop; real obstacles keep their rim, outline and
+// full contrast. Pieces of obstacle size (marker, cairn, urn, bush, stones, Barcelona's shrubs and pots) are set back most.
+// Vienna's tall topiary is not placed along the track at all: it shares its shape with the topiary obstacle.
+const SMALL_DECOR = new Set(['marker', 'cairn', 'urn', 'bush', 'stones']);
+function decorPlane(d) { const k = d.kind; if (k === 'lamp') return { sink: 8, scale: 0.9, haze: 0.34 }; if (SMALL_DECOR.has(k) || (k === 'palm' && d.seed < 0.3)) return { sink: 12, scale: 0.7, haze: 0.5 }; return { sink: 10, scale: 0.82, haze: k === 'spire' ? 0.5 : 0.38 }; } // (the gorge's rock spires are made of the boulder obstacle's rock: paler)
+const backTone = (P, rgb, k) => rgbStr(mixRgb(rgb, P.haze, k == null ? 0.4 : k)); // a code-drawn back-plane piece's colour
+let PROP_TINT = null; // { rgb, a }: while set, propImg returns the drawing tinted towards rgb by a
 const STANDING_DECOR = new Set(['lamp', 'marker', 'cairn', 'urn', 'bush', 'stones', 'pine', 'pineSnow', 'birch', 'palm', 'topiaryTall', 'crystalTree', 'mast', 'spire', 'fumarole']);
 function drawDecor(d, P, t) {
   if (STANDING_DECOR.has(d.kind)) {
-    const lamp = d.kind === 'lamp'; const sink = lamp ? LAMP_SINK : DECOR_SINK; const sc = lamp ? 1 : DECOR_SCALE;
-    const gy = world.ry(d.x); ctx.save(); ctx.globalAlpha = lamp ? 0.88 : 0.72; ctx.translate(d.x, gy + sink); ctx.scale(sc, sc); ctx.translate(-d.x, -gy);
-    drawDecorShape(d, P, t); ctx.restore(); return;
+    const pl = decorPlane(d); const gy = world.ry(d.x); const b = BIOME[world.biomeAt(d.x)];
+    ctx.save(); ctx.globalAlpha = 0.9; ctx.translate(d.x, gy + pl.sink); ctx.scale(pl.scale, pl.scale); ctx.translate(-d.x, -gy);
+    PROP_TINT = b ? { rgb: b.P.haze, a: pl.haze } : null; try { drawDecorShape(d, P, t); } finally { PROP_TINT = null; } ctx.restore(); return;
   }
   drawDecorShape(d, P, t);
 }
@@ -6485,9 +6614,15 @@ function drawPad(q, P, t) {
 }
 // a speed gate: the scene's own prop as its post behind the snow edge, a ring over the ride line that glows when the
 // rider is fast enough, gold once lit, faint red once missed
+// (round 26) a speed gate's post is harmless: it stands on the back plane (before the terrain, at its own ground height,
+// smaller, hazed). Vienna's garden gates have no post: the tall topiary shares its shape with the topiary obstacle
+function drawGatePost(q, P, t) {
+  if (q.theme !== 'aurora' && q.theme !== 'slalom') return; const px = q.x + 54; const ph = (q.theme === 'aurora' ? 70 : 130) * 0.78; const gy = world.ry(px); const b = BIOME[world.biomeAt(q.x)];
+  PROP_TINT = b ? { rgb: b.P.haze, a: 0.48 } : null; const img = propImg(q.theme === 'aurora' ? 'cairn' : 'marker', q.x, ph, 0.4); PROP_TINT = null;
+  if (img) { const iw = ph * img.width / img.height; ctx.drawImage(img, px - iw / 2, gy - ph + 12, iw, ph); }
+}
 function drawGate(q, P, t) {
-  const w = world; const gy = w.ry(q.x); const src = q.theme === 'aurora' ? 'cairn' : q.theme === 'slalom' ? 'marker' : 'topiaryTall'; const ph = q.theme === 'aurora' ? 70 : q.theme === 'slalom' ? 130 : 120;
-  const img = propImg(src, q.x, ph, 0.4); if (img) { const iw = ph * img.width / img.height; ctx.save(); ctx.globalAlpha = 0.85; ctx.drawImage(img, q.x + 54 - iw / 2, gy - ph + 8, iw, ph); ctx.restore(); }
+  const w = world; const gy = w.ry(q.x);
   const v = R ? (R.att ? R.att.v : R.grounded ? R.s : R.vx) : 0; const near = R && q.x - R.x > -20 && q.x - R.x < 900 && !q.passed;
   const col = q.lit ? [255, 207, 90] : q.missed ? [255, 120, 110] : near && v >= q.need ? [140, 255, 190] : [235, 245, 255];
   const a = q.lit ? 0.95 : q.missed ? 0.35 : near && v >= q.need ? 0.75 + 0.2 * Math.sin(t * 12) : 0.45;
@@ -6522,8 +6657,11 @@ function drawConnectorFX(P, x0, x1, top, yBot) {
       const gy = world.ry(c.x); const gr = ctx.createRadialGradient(c.x, gy - 40, 40, c.x, gy - 40, 900); gr.addColorStop(0, rgbStr(P.fog, 0.55)); gr.addColorStop(1, rgbStr(P.fog, 0));
       ctx.fillStyle = gr; ctx.fillRect(c.x - 900, gy - 940, 1800, 1800);
     } else if (c.type === 'shore') {
-      ctx.fillStyle = rgbStr(mixRgb(P.body, P.snowTop, 0.3)); for (let i = 0; i < 26; i++) { const x = c.x - 650 + i * 52 + hash(i) * 20; ctx.beginPath(); ctx.ellipse(x, world.ry(x) + 10 + hash(i * 3) * 18, 8 + hash(i * 5) * 8, 4, 0, 0, TAU); ctx.fill(); }
-      ctx.fillStyle = rgbStr(P.dark); for (let i = 0; i < 4; i++) { const x = c.x - 300 + i * 220; const gy = world.ry(x); ctx.fillRect(x - 5, gy - 26, 10, 34); ctx.fillStyle = rgbStr(P.snowTop); ctx.fillRect(x - 6, gy - 29, 12, 4); ctx.fillStyle = rgbStr(P.dark); }
+      // (round 26) the shoreline: no dark oval "pebbles" in the snow band and no mooring posts any more (the posts were short
+      // dark posts on the riding line, the ovals read as stones or holes). What marks the shore now is snow: thin, short,
+      // light wind ripples in the band (lighter than the band, low contrast), along the slope
+      ctx.strokeStyle = rgbStr(P.snowHi, 0.42); ctx.lineWidth = Math.max(1, 1.3 / ((cam && cam.s) || 1)); ctx.lineCap = 'round'; ctx.beginPath();
+      for (let i = 0; i < 26; i++) { const x = c.x - 650 + i * 52 + hash(i) * 20; const d = 7 + hash(i * 3) * 11; const L = 14 + hash(i * 5) * 18; ctx.moveTo(x, world.ry(x) + d); ctx.lineTo(x + L, world.ry(x + L) + d); } ctx.stroke();
     }
   }
 }
@@ -6542,7 +6680,11 @@ function drawStructure(d, P, t) {
     const w = world; ctx.fillStyle = rgbStr(mixRgb(P.water, P.snowHi, 0.35), 0.9); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, w.ry(x1)); ctx.lineTo(x1, w.ry(x1) + BAND - 4); ctx.lineTo(x0, y + BAND - 4); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = rgbStr(P.snowHi, 0.7); ctx.lineWidth = 1.5; ctx.beginPath(); for (let x = x0 + 40; x < x1 - 40; x += 90) { const yy = w.ry(x); const s2 = hash(x * 0.37 + d.seed * 9); ctx.moveTo(x, yy + 4); ctx.lineTo(x + 20 + s2 * 20, yy + 10 + s2 * 8); ctx.lineTo(x + 34 + s2 * 30, yy + 6); } ctx.stroke(); return;
   }
-  const st = d.style; const drop = d.drop; const xa = x0 + 30; const bot = (x) => y + 24 + (drop + 40) * clamp((x - xa) / (x1 - xa), 0, 1);
+  // (round 26) a built wall standing on the slope: the top is level, the foot runs along the hillside under it down to
+  // the landing snow (a thin line of snow lies against it), and the end is an upright pier from the top edge down into
+  // the landing snow (the terrain itself drops upright behind it: World.wallDrop). No piles hang under the quay
+  const st = d.style; const w = world; const xa = x0 + 30; const xe = x1 + WALL_FACE + 4; const yL = w.ry(xe); const drop = yL - y;
+  const bot = (x) => lerp(y + 22, yL + 4, clamp((x - xa) / (xe - xa), 0, 1));
   const cols = {
     stone: [mixRgb(P.mid, P.dark, 0.45), mixRgb(P.dark, [10, 10, 20], 0.2), mixRgb(P.snowTop, P.mid, 0.45)],
     balustrade: [mixRgb(P.snowTop, P.near, 0.45), mixRgb(P.near, P.dark, 0.4), mixRgb(P.snowTop, P.body, 0.15)],
@@ -6551,22 +6693,32 @@ function drawStructure(d, P, t) {
     logdeck: [[118, 92, 72], [78, 60, 48], [156, 126, 98]]
   }[st] || [P.mid, P.dark, P.snowTop];
   const [face, shadow, coping] = cols;
-  ctx.fillStyle = rgbStr(face); ctx.beginPath(); ctx.moveTo(xa, y + 16); ctx.lineTo(x1, y + 16); ctx.lineTo(x1, bot(x1)); ctx.lineTo(xa, bot(xa)); ctx.closePath(); ctx.fill();
-  ctx.save(); ctx.beginPath(); ctx.moveTo(xa, y + 16); ctx.lineTo(x1, y + 16); ctx.lineTo(x1, bot(x1)); ctx.lineTo(xa, bot(xa)); ctx.closePath(); ctx.clip();
+  const wedge = () => { ctx.beginPath(); ctx.moveTo(xa, y + 16); ctx.lineTo(xe, y + 16); ctx.lineTo(xe, bot(xe)); ctx.lineTo(xa, bot(xa)); ctx.closePath(); };
+  ctx.fillStyle = rgbStr(face); wedge(); ctx.fill();
+  ctx.save(); wedge(); ctx.clip();
   ctx.strokeStyle = rgbStr(shadow, 0.55); ctx.lineWidth = 1.5; ctx.beginPath();
   if (st === 'quay' || st === 'logdeck') {
-    for (let yy = y + 26; yy < y + drop + 60; yy += 12) { ctx.moveTo(xa, yy); ctx.lineTo(x1, yy); }
-    if (st === 'logdeck') { ctx.stroke(); ctx.fillStyle = rgbStr(coping); for (let yy = y + 30; yy < y + drop + 40; yy += 16) { ctx.beginPath(); ctx.arc(x1 - 7, yy, 6, 0, TAU); ctx.fill(); } }
+    for (let yy = y + 26; yy < yL + 8; yy += 12) { ctx.moveTo(xa, yy); ctx.lineTo(xe, yy); }
+    ctx.stroke();
+    if (st === 'quay') { ctx.fillStyle = rgbStr(shadow, 0.85); for (let x = xe - 96; x > xa + 40; x -= 96) ctx.fillRect(x - 4, y + 16, 8, bot(x) - y - 16); } // the quay's upright timbers stand on the slope (they end at the wall's foot)
+    else { ctx.fillStyle = rgbStr(shadow, 0.8); for (let x = xe - 150; x > xa + 60; x -= 150) for (let yy = y + 32; yy < bot(x) - 4; yy += 24) { ctx.beginPath(); ctx.arc(x, yy, 4.5, 0, TAU); ctx.fill(); } } // the crib's cross logs, seen end-on
   } else {
-    let row = 0; for (let yy = y + 30; yy < y + drop + 60; yy += 16, row++) { ctx.moveTo(xa, yy); ctx.lineTo(x1, yy); for (let x = xa + (row % 2) * 17; x < x1; x += 34) { ctx.moveTo(x, yy - 16); ctx.lineTo(x, yy); } }
+    let row = 0; for (let yy = y + 30; yy < yL + 8; yy += 16, row++) { ctx.moveTo(xa, yy); ctx.lineTo(xe, yy); for (let x = xa + (row % 2) * 17; x < xe; x += 34) { ctx.moveTo(x, yy - 16); ctx.lineTo(x, yy); } }
+    ctx.stroke();
   }
-  ctx.stroke(); ctx.restore();
-  if (st === 'mosaic') mosaicStrip(ctx, xa, y + 18, x1 - xa, 12, 1, d.seed * 10);
-  // coping along the top and the front wall face at the drop, with a snow cap over the edge
-  ctx.fillStyle = rgbStr(coping); ctx.fillRect(xa, y + 13, x1 - xa + 6, 6);
-  ctx.fillStyle = rgbStr(shadow); ctx.fillRect(x1 - 4, y + 8, 10, drop + 34);
-  if (st === 'quay') { ctx.fillStyle = rgbStr(shadow); for (let x = xa + 30; x < x1; x += 90) ctx.fillRect(x - 4, bot(x) - 4, 8, 60); }
-  ctx.fillStyle = rgbStr(P.snowTop); ctx.beginPath(); ctx.moveTo(x1 - 30, y + 1); ctx.quadraticCurveTo(x1 + 4, y - 3, x1 + 9, y + 8); ctx.quadraticCurveTo(x1 + 4, y + 13, x1 - 6, y + 10); ctx.lineTo(x1 - 30, y + 10); ctx.fill();
+  if (st === 'mosaic') mosaicStrip(ctx, xa, y + 18, x1 - xa - 6, 12, 1, d.seed * 10);
+  ctx.restore();
+  // the snow lying against the wall's foot, the coping along the top
+  if (drop < 0.4 * (xe - xa)) { ctx.fillStyle = rgbStr(mixRgb(P.snowTop, P.body, 0.18)); ctx.beginPath(); ctx.moveTo(xa - 40, y + 21); ctx.lineTo(xe, bot(xe) - 5); ctx.lineTo(xe, bot(xe) + 2); ctx.lineTo(xa - 40, y + 24); ctx.closePath(); ctx.fill(); } // (not under a tall, short wall such as the glass house's: a steep white line in the hillside reads as nothing)
+  ctx.fillStyle = rgbStr(coping); ctx.fillRect(xa, y + 13, xe - xa, 6);
+  // the end pier: upright from under the snow cap down into the landing snow, a cap stone, a little drift at its foot
+  const px = x1 - 8; const pw = xe - px;
+  ctx.fillStyle = rgbStr(shadow); ctx.fillRect(px, y + 8, pw, yL + 4 - (y + 8));
+  if (st === 'logdeck') { ctx.fillStyle = rgbStr(coping); for (let yy = y + 30; yy < yL - 4; yy += 16) { ctx.beginPath(); ctx.arc(px + pw / 2, yy, 6, 0, TAU); ctx.fill(); } }
+  else if (st === 'quay') { ctx.fillStyle = rgbStr(coping, 0.5); ctx.fillRect(px + 3, y + 20, 2, yL - y - 22); }
+  else { ctx.fillStyle = rgbStr(coping); ctx.fillRect(px - 3, y + 12, pw + 5, 7); ctx.fillStyle = rgbStr(face, 0.35); ctx.fillRect(px, y + 19, 3, yL - y - 17); }
+  ctx.fillStyle = rgbStr(P.snowTop); ctx.beginPath(); ctx.moveTo(xe - 1, yL - 9); ctx.quadraticCurveTo(xe + 8, yL + 2, xe + 26, w.ry(xe + 26) + 1); ctx.lineTo(xe - 1, yL + 3); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x1 - 34, y + 1); ctx.quadraticCurveTo(xe - 2, y - 3, xe + 3, y + 8); ctx.quadraticCurveTo(xe - 2, y + 13, x1 - 10, y + 10); ctx.lineTo(x1 - 34, y + 10); ctx.fill();
 }
 /* ---------------- hearts, upgrades, flags ---------------- */
 const glowSprites = {};
@@ -6763,6 +6915,8 @@ function drawWorld(P, alpha, t) {
   drawCeiling(P, x0, x1, top);
   if (!SKIP.has('decor')) for (let i = 0; i < w.decor.length; i++) { const d = w.decor[i]; if ((d.x1 || d.x) < x0 - 300 || d.x > x1 + 300) continue; drawDecor(d, P, t); }
   for (let i = 0; i < w.structs.length; i++) { const st = w.structs[i]; if (st.x1 < x0 - 200 || st.x0 > x1 + 200) continue; drawStruct(st, P, t); } // (round 18) behind the terrain: their feet stand in the snow
+  for (const q of w.ramps) if (q.x1 > x0 - 200 && q.x0 < x1 + 200) drawRampBack(q, P, t); // (round 26) a big jump's banners, poles and boards stand behind the snow edge
+  for (const q of w.gates) { if (q.x < x0 - 120 || q.x > x1 + 120) continue; drawGatePost(q, P, t); } // (round 26) and a speed gate's post
   for (let i = 0; i < w.paths.length; i++) { const p = w.paths[i]; if (p.bx1 + p.ox < x0 - 60 || p.bx0 + p.ox > x1 + 60) continue; if (preTerrain(p)) drawPath(p, P, t); }
   for (let i = 0; i < w.gaps.length; i++) { const g = w.gaps[i]; if (g.x1 < x0 || g.x0 > x1) continue; drawGapFill(g, P, yBot, t); } // (round 17) nothing else is drawn in a hole: the stream stones and the drifting floe are gone
   // natural hazards go behind the snow edge: drawn before the terrain so the snow lip covers their base
@@ -6774,7 +6928,7 @@ function drawWorld(P, alpha, t) {
   if (DBG.ghostLine) for (const g of w.gaps) if (g.kind === 'kick' && g.x1 > x0 && g.x0 < x1) { ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(g.x0 - 1 / cam.s, g.lipY, 2 / cam.s, 3000); } // the visual test's sensitivity check for its vertical-line check (2 screen px wide at any zoom, round 19)
   for (let i = 0; i < w.decor.length; i++) { const d = w.decor[i]; if ((d.kind === 'terrace' || d.kind === 'plaza' || d.kind === 'stairs' || d.kind === 'harbourIce' || d.kind === 'basaltFloor') && d.x1 > x0 - 50 && d.x < x1 + 50) { if (d.kind === 'plaza' || !wlDraw(d, 0, P, () => drawStructure(d, P, t))) drawStructure(d, P, t); } }
   for (const g of w.gaps) { if (g.kind === 'thinice' && !g.broken && g.x1 > x0 && g.x0 < x1) drawSnowBridge(g, P); }
-  for (const q of w.ramps) if (q.x1 > x0 - 200 && q.x0 < x1 + 200) drawRamp(q, P, t); // (round 19) the huge ramp's poles, banners and lines stand on the snow
+  for (const q of w.ramps) if (q.x1 > x0 - 200 && q.x0 < x1 + 200) drawRamp(q, P, t); // the lip's edge, the K-line and the Oslo tower: on the snow (round 26: the poles, banners and boards are behind it, drawRampBack)
   drawConnectorFX(P, x0, x1, top, yBot);
   for (let i = 0; i < w.boosts.length; i++) {
     const b = w.boosts[i]; if (b.x1 < x0 || b.x0 > x1) continue;
@@ -6785,7 +6939,7 @@ function drawWorld(P, alpha, t) {
   for (const q of w.gates) { if (q.x < x0 - 120 || q.x > x1 + 120) continue; drawGate(q, P, t); }
   for (let i = 0; i < w.paths.length; i++) { const p = w.paths[i]; if (p.bx1 < x0 - 60 || p.bx0 > x1 + 60) continue; if (!preTerrain(p)) drawPath(p, P, t); }
   for (let i = 0; i < w.vents.length; i++) { const v = w.vents[i]; if (v.x > x0 - 60 && v.x < x1 + 60) drawVent(v, P, t); }
-  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; const a = o.fam === 'roll' ? Math.min(o.x, o.x0) - 260 : o.fam === 'cross' ? o.x0 - 460 : (o.x0 != null ? o.x0 : o.x) - 260; const b = o.fam === 'roll' ? o.x + 80 : (o.x1 != null ? o.x1 : o.x) + 260; /* (round 21: the surroundings reach out) */ if (b < x0 || a > x1) continue; drawHz2(o, P, t); } // (round 19) the new hazard families
+  for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; const a = o.fam === 'roll' ? o.x - 560 : o.fam === 'cross' ? o.x0 - 460 : (o.x0 != null ? o.x0 : o.x) - 260; const b = o.fam === 'roll' ? o.x + 80 : (o.x1 != null ? o.x1 : o.x) + 260; /* (round 21: the surroundings reach out) */ if (b < x0 || a > x1) continue; drawHz2(o, P, t); } // (round 19) the new hazard families
   for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (NATURAL.has(k.kind) || k.x < x0 - 60 || k.x > x1 + 60) continue; drawObstacle(k, w.ry(k.x), P, t); }
   for (let i = 0; i < w.items.length; i++) { const it = w.items[i]; if (it.taken || it.x < x0 - 60 || it.x > x1 + 60) continue; drawItem(it, t); }
   drawFlags(x0, x1, t);
@@ -7453,6 +7607,8 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   },
   contrastImgs: (kind) => { const t = run ? run.t : 0; HIDE.noGlow = true; render(1, 0, t); const a = canvas.toDataURL(); HIDE.kind = kind; render(1, 0, t); const b2 = canvas.toDataURL(); HIDE.kind = null; HIDE.noGlow = false; render(1, 0, t); return [a, b2]; }, // (round 22, tests) the two renders the contrast check compares
   rollScan: (o) => rollScan(o || {}),
+  // (round 26, tests) every rolling thing of the world as it is now, and the view's left and right edge in world px
+  rolls: () => (world ? { roll: { view: ROLL.view, behind: ROLL.behind }, view: [cam.x - W / 2 / cam.s, cam.x + W / 2 / cam.s], rx: R ? R.x : 0, zoom: cam.s / baseScale(), list: world.haz2.filter((o) => o.fam === 'roll').map((o) => ({ k: o.kind, x: o.x, x0: o.x0, meet: o.meet, r: o.r, D: o.D, share: o.k, rel: !!o.rel, passed: !!o.passed, gone: !!o.gone, smashed: !!o.smashed, vx: o.vx || 0, rot: o.rot || 0 })) } : null),
   giantTrial: (p) => giantTrial(p || {}),
   bigJumpTrials: () => ['no input', 'jump at the lip', 'race the in-run, jump at the lip', 'brake the in-run, no jump'].map((plan) => { // (round 23, tests) the big jumps, by scripted inputs
     resetWorld(currentRider().look, false); Input.clear(); Ctl.down = false; let st = null; let held = false; let tapped = false; let air0 = null; let vAt = null;
@@ -7480,6 +7636,25 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   hz2Info: () => (world ? world.haz2.filter((o) => (o.x1 || o.x) > R.x - 200).slice(0, 4).map((o) => ({ kind: o.kind, art: !!o.art, span: o.x1 != null ? Math.round(o.x1 - o.x0) : null, r: o.r || null, hh: o.hh || null, ww: o.ww || null, under: o.under ? Math.round(world.ry(o.level ? o.x0 : o.x) - o.under(o.level ? o.x0 : o.x)) : null })) : []), obstArtDrawn: () => Art.stats.obstArt || 0, // (round 21)
   setBrake: (on) => { Pilot.brake = !!on; }, // (round 21, tests) the autopilot brakes while set
   patX: () => (world ? world.patX.slice() : []),
+  // (round 26) every post of the big jumps (banner gates, poles, masts, flags, boards) and of the speed gates: where its foot
+  // is drawn and where the snow line is at its own x (world px), and both on screen (tests/visual.js: no post stands on air)
+  posts: () => { if (!world || !cam) return []; const w = world; const out = []; const S = (x, y) => [Math.round((W / 2 + (x - cam.x) * cam.s) * 10) / 10, Math.round((H / 2 + (y - cam.y) * cam.s) * 10) / 10];
+    const add = (kind, x, top, foot) => { const gy = w.ry(x); const [sx, sFoot] = S(x, foot); out.push({ kind, x: Math.round(x), top: Math.round(top), foot: Math.round(foot), gy: Math.round(gy), sx, sFoot, sGy: S(x, gy)[1], sTop: S(x, top)[1] }); };
+    for (const st of w.ramps) for (const p of rampPosts(st)) { add(st.id + ':' + p.kind, p.x, p.top, p.gy + POST_FOOT); if (p.gate) add(st.id + ':' + p.kind, p.xr, p.top, p.gr + POST_FOOT); }
+    for (const q of w.gates) if (q.theme === 'aurora' || q.theme === 'slalom') { const ph = (q.theme === 'aurora' ? 70 : 130) * 0.78; const gy = w.ry(q.x + 54); add('gate:' + q.theme, q.x + 54, gy - ph + 12, gy + 12); }
+    return out; },
+  // (round 26) what stands near the rider, in world px, and the camera (the picture tools crop around a piece)
+  near: (a, b) => { if (!world || !R || !cam) return null; const w = world; const x0 = R.x + (a == null ? -600 : a); const x1 = R.x + (b == null ? 2600 : b); const In = (p, q) => (q == null ? p : q) > x0 && p < x1; const g = (x) => Math.round(w.ry(x));
+    return { rx: R.x, ry: R.y, cam: { x: cam.x, y: cam.y, s: cam.s, W, H },
+      decor: w.decor.filter((d) => In(d.x, d.x1)).map((d) => ({ k: d.kind, x: Math.round(d.x), x1: d.x1 != null ? Math.round(d.x1) : null, gy: g(d.x), y: d.y != null ? Math.round(d.y) : null, style: d.style || d.theme || null, seed: d.seed != null ? +d.seed.toFixed(3) : null, clear: !w.obs.some((o) => Math.abs(o.x - d.x) < 520) })),
+      obs: w.obs.filter((o) => In(o.x)).map((o) => ({ k: o.kind, x: Math.round(o.x), gy: g(o.x), w: o.w, h: o.h })),
+      structs: w.structs.filter((q) => In(q.x0, q.x1)).map((q) => ({ k: q.kind, id: q.id, hard: !!q.hard, x0: Math.round(q.x0), x1: Math.round(q.x1), xa: Math.round(q.line[0].x), ya: Math.round(q.line[0].y), xEnd: Math.round(q.xEnd), lipX: q.lipX != null ? Math.round(q.lipX) : null, lipY: q.lipY != null ? Math.round(q.lipY) : null, topX: q.top ? Math.round(q.top.x) : null })),
+      ramps: w.ramps.filter((q) => In(q.x0, q.x1)).map((q) => ({ id: q.id, style: q.style, hard: !!q.hard, x0: Math.round(q.x0), x1: Math.round(q.x1), topX: Math.round(q.top.x), topY: Math.round(q.top.y), lipX: Math.round(q.lipX), lipY: Math.round(q.lipY), kX: Math.round(q.kX), air: q.air })),
+      gates: w.gates.filter((q) => In(q.x)).map((q) => ({ x: Math.round(q.x), gy: g(q.x), theme: q.theme || null })),
+      haz2: w.haz2.filter((o) => In(o.x0 != null ? Math.min(o.x0, o.x) : o.x, o.x1 != null ? Math.max(o.x1, o.x) : o.x)).map((o) => ({ k: o.kind, fam: o.fam, x: Math.round(o.x), x0: o.x0 != null ? Math.round(o.x0) : null, x1: o.x1 != null ? Math.round(o.x1) : null, gy: g(o.x), r: o.r || null, rel: !!o.rel, gone: !!o.gone, smashed: !!o.smashed, passed: !!o.passed, meet: o.meet != null ? Math.round(o.meet) : null, vx: Math.round(o.vx || 0) })),
+      paths: w.paths.filter((p) => In(p.bx0 + p.ox, p.bx1 + p.ox)).map((p) => ({ k: p.kind, x0: Math.round(p.bx0 + p.ox), x1: Math.round(p.bx1 + p.ox) })),
+      cons: w.cons.filter((q) => In(q.x0, q.x1)).map((q) => ({ x: Math.round(q.x), type: q.type, from: q.from, to: q.to })),
+      boosts: w.boosts.filter((q) => In(q.x0, q.x1)).map((q) => ({ x0: Math.round(q.x0), x1: Math.round(q.x1) })) }; },
   // (round 19) the camera and the rider this frame, for tests/camera.js
   cam: () => (R && cam && run ? { dbgF: cam.dbgF, vy: cam.vy, refV: cam.refV, gy: world ? world.ground(R.x) : null, lpx: R.lp ? R.lp.x : null, lpy: R.lp ? R.lp.y : null, dbg: cam.dbg, sr: cam.sr, dir: cam.dir, t: run.t, s: cam.s, x: cam.x, y: cam.y, W, H, rx: R.x, ry: R.y, g: R.grounded, att: !!R.att, st: !!(R.att && R.att.p.st) || !!(world && world.structs.some((q) => R.x > q.x0 && R.x < q.xEnd + 60)), loop: !!(R.att && R.att.p.mode === 'loop'), loopNear: !!cam.loopNear, chase: (cam.chaseK || 0) > 0.01, lp: !!cam.landPan, big: !!cam.big, air: R.airT, cr: R.crashed, scr: run && App.screen === 'ride' } : null),
   profile: (x0, x1, step) => { const out = []; for (let x = x0; x <= x1; x += step || 20) out.push([Math.round(x), +world.ry(x).toFixed(1), +world.slope(x).toFixed(3), world.gapAt(x) ? world.gapAt(x).kind : '']); return { out, pts: world.pts.filter((p) => p.x >= x0 - 400 && p.x <= x1 + 200).map((p) => [Math.round(p.x), Math.round(p.y), p.m == null ? null : +p.m.toFixed(3), p.fixed]) }; },
@@ -7518,6 +7693,18 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
       xs.forEach((a, i) => { const c = (a[0] + a[1]) / 2; if ((a[0] >= 0 && a[1] <= W) || (c > W * 0.3 && c < W * 0.7)) seen[i] = true; }); /* fully in view, or centred (a landmark wider than a phone screen) */ for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) { const o = Math.min(xs[i][1], xs[j][1]) - Math.max(xs[i][0], xs[j][0]); const vis = Math.max(xs[i][0], xs[j][0]) < W && Math.min(xs[i][1], xs[j][1]) > 0; if (vis) worst = Math.max(worst, o); } }
     return { worst: Math.round(worst), seen, layers: rs.map((q) => q.L.src) }; },
   adaptForce: (k) => { Adapt.on = false; Adapt.k = k; resize(); }, // test-only: a fixed resolution step
+  // (round 26) the art loader's records (tests/backdrop.js): which way the sizes are made, and whether any scaled drawing came out empty
+  artState: () => ({ bmp: Art.bmp, recent: Art.recent.slice(), list: Array.from(Art.imgs).map(([src, r]) => { let blank = 0; let n = 0;
+    for (const cv of r.scaled.values()) { n++; try { const c = document.createElement('canvas'); c.width = 16; c.height = 16; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(cv, 0, 0, 16, 16); const d = g.getImageData(0, 0, 16, 16).data; let a = 0; for (let i = 3; i < d.length; i += 4) a += d[i]; if (!a) blank++; } catch (e) { blank++; } }
+    return { src, ok: r.ok, failed: r.failed, v: r.v, scaled: n, pending: r.pending.size, blank, grid: !!(r.grid && r.grid.a), warm: r.warm ? r.warm.length : null, want: r.want, svg: r.svg, blob: !!r.blob, noBmp: !!r.noBmp }; }) }),
+  // the same picture made both ways at height h: the file drawn directly (the old way) against the bitmap the loader makes -> mean and edge differences
+  artDiff: (src, h) => new Promise((done) => { const rec = Art.imgs.get(src); if (!rec || !rec.ok) return done(null); const im = new Image(); im.onerror = () => done(null);
+    im.onload = () => { const w = Math.max(1, Math.round(rec.img.naturalWidth * h / rec.img.naturalHeight)); const same = im.naturalWidth === rec.img.naturalWidth && im.naturalHeight === rec.img.naturalHeight;
+      const px = (pic) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(pic, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+      const edge = (d) => { let l = 0; let r = 0; for (let y = 0; y < h; y++) { l += d[(y * w) * 4 + 3]; r += d[(y * w + w - 1) * 4 + 3]; } return [Math.round(l / h), Math.round(r / h)]; };
+      const a = px(im); const p = Art.bitmap(rec, w, h, 'high'); if (!p) return done({ bmp: false, same });
+      p.then((b) => { const d = px(b); b.close(); let sum = 0; for (let i = 0; i < d.length; i++) sum += Math.abs(d[i] - a[i]); done({ bmp: true, same, w, h, mean: sum / d.length, edgeFile: edge(a), edgeBitmap: edge(d) }); }, () => done({ bmp: false, same })); };
+    im.src = src.split('#')[0]; }),
   gpu: () => ({ on: GPU.on, tileScale: TT.ts, tiles: TT.tiles.size, tileRenders: TT.renders, layerOwners: WL.owners.size, layerRenders: WL.renders, textSprites: TXT.m.size, mem: gpuMem() }), // (round 25) the GPU drawing path's caches (tests/gpuperf.js)
   adapt: () => ({ on: Adapt.on, k: Adapt.k, done: Adapt.done, log: Adapt.log, dpr: DPR, w: stage.width, h: stage.height }), // the adaptive resolution's state
   popupScreen: (text, sx, sy, size) => { popups.push({ text, x: cam.x + (sx - W / 2) / cam.s, y: cam.y + (sy - H / 2) / cam.s, t: 0, col: '#fff', size: size || 1 }); }, // a popup at a screen position (CSS px), for the HUD-overlap check
@@ -7570,7 +7757,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   audit: () => {
     if (!world) return null; const w = world; const slopeOver = (x0, x1) => { let m = 0; for (let x = x0; x <= x1; x += 8) m = Math.max(m, Math.abs(w.slope(x))); return m; };
     return {
-      decor: w.decor.filter((d) => STANDING_DECOR.has(d.kind)).map((d) => ({ kind: d.kind, x: Math.round(d.x), sink: d.kind === 'lamp' ? LAMP_SINK : DECOR_SINK, scale: d.kind === 'lamp' ? 1 : DECOR_SCALE, inGap: !!w.gapAt(d.x) })),
+      decor: w.decor.filter((d) => STANDING_DECOR.has(d.kind)).map((d) => ({ kind: d.kind, x: Math.round(d.x), sink: decorPlane(d).sink, scale: decorPlane(d).scale, haze: decorPlane(d).haze, inGap: !!w.gapAt(d.x) })),
       natural: w.obs.filter((o) => NATURAL.has(o.kind)).map((o) => ({ kind: o.kind, slope: +w.slope(o.x).toFixed(3), sink: NATURAL_SINK, drawnBeforeTerrain: true })),
       riderH: riderDrawnH(), props: Object.assign({}, BIOME.zurich.props), fgLayers: Backdrop.rt.filter((r) => r.fg && r.b === world.biomeAt(cam.trackX)).length,
       rails: w.paths.filter((p) => p.mode === 'ride' && p.lift != null && p.kind !== 'slopeRail').map((p) => ({ kind: p.kind, x: Math.round(p.bx0), maxSlope: +slopeOver(p.bx0, p.bx1).toFixed(3) })),
@@ -7719,7 +7906,7 @@ function rollScan(opt) {
   };
   const base = trial(null, 0, null); // no input: where it is released and met
   const out = { base, rows: [] }; if (base.rel == null || base.meetT == null) return out;
-  const t0 = base.rel - (opt.before != null ? opt.before : 1.0); const t1 = base.meetT - 0.1; const tap = opt.tap || 0;
+  const t0 = Math.max(base.rel - (opt.before != null ? opt.before : 1.0), base.meetT - (opt.span != null ? opt.span : 2.6)); const t1 = base.meetT - 0.1; /* (round 26: it rolls from far out of sight; the scan starts when it is about to come into view) */ const tap = opt.tap || 0;
   for (let tb = t0; tb <= t1 + 1e-6; tb += opt.bStep || 0.1) {
     const be = tap ? tb + tap : 1e9; const ok = []; let first = null; let last = null; let best = 0; let runL = 0; let n = 0;
     for (let tj = tb + 0.05; tj <= base.meetT + (opt.jEnd || 3); tj += opt.jStep || 0.02) { const r2 = trial(tb, be, tj); n++; if (r2.ok) { ok.push(+tj.toFixed(2)); if (first == null) first = tj; last = tj; runL += opt.jStep || 0.02; best = Math.max(best, runL); } else runL = 0; }
@@ -7753,8 +7940,8 @@ function refObj(type, key) { const w = world; if (type === 'haz2') return w.haz2
 function refBox(type, o) { const w = world;
   if (type === 'haz2') { // (round 21) the hazard with its surroundings (they reach out ~220 px)
     if (o.fam === 'over') { const gy = Math.min(w.ry(o.x0 - 150), w.ry(o.x1 + 150), w.ry(o.x)); const gb = Math.max(w.ry(o.x0 - 150), w.ry(o.x1 + 230)); const top = o.look === 'stalactite' ? gy - 620 : o.look === 'branch' ? gy - 520 : o.look === 'balcony' ? gy - OVER_H - 360 : o.look === 'overhang' ? gy - OVER_H - 300 : o.rope ? gy - 320 : gy - OVER_H - (o.th || 30) - 60; return [o.x0 - (o.look === 'pergola' ? 170 : 110), top, o.x1 + (o.look === 'balcony' || o.look === 'overhang' ? 240 : o.look === 'pergola' || o.rope ? 180 : 110), gb + 16]; }
-    if (o.fam === 'roll') { const gy = w.ry(o.x0); return [o.x0 - 220, gy - 180, o.x0 + o.r + 60, w.ry(o.x0 + o.r + 60) + 22]; }
-    const gy = w.ry(o.x); return [o.x - 180, gy - (o.look === 'gate' ? 290 : o.look === 'jet' ? 200 : o.hh + 60), o.x + 180, w.ry(o.x + 180) + 16]; }
+    if (o.fam === 'roll') { const gy = w.ry(o.x); return [o.x - 200, gy - 180, o.x + o.r + 80, w.ry(o.x + o.r + 80) + 22]; } // (round 26: round the thing itself; it has no heap)
+    const gy = w.ry(o.x); return [o.x - 180, gy - (o.look === 'jet' ? 200 : o.hh + 60), o.x + 180, w.ry(o.x + 180) + 16]; }
   if (type === 'ramp') { const x1 = o.lipX + 700; return [o.top.x - 160, Math.min(o.top.y, o.lipY) - 230, x1, w.ry(x1) + 20]; }
   let top = Infinity; let bot = -Infinity; for (let x = o.x0; x <= o.x1; x += 40) { top = Math.min(top, structTop(o, x)); bot = Math.max(bot, w.ry(x) + 20); } return [o.x0, top - 20, o.x1, bot]; }
 function refColors(type, o) { // draws the object once on a scratch canvas through a context that records every fill and stroke style
@@ -7842,7 +8029,7 @@ function layoutAudit(seed, toX, biome) {
   // (round 19) the new hazard kinds: attached by construction (posts, trunks, the cave roof, piles, basins, cracks); never in
   // or over a hole or on a lip, nothing else inside their span, a rolling one's whole run clear (no hole, hazard, rideable)
   for (const o of w.haz2) {
-    const a = o.fam === 'roll' ? o.x0 - o.D : o.fam === 'over' ? o.x0 : o.giant ? o.x0 - (o.fam === 'cross' ? 60 : 0) : o.x - o.ww; const b = o.fam === 'roll' ? o.meet + 300 : o.fam === 'over' ? o.x1 : o.giant ? o.x1 + 60 : o.x + o.ww;
+    const a = o.fam === 'roll' ? o.x0 - 100 : o.fam === 'over' ? o.x0 : o.giant ? o.x0 - (o.fam === 'cross' ? 60 : 0) : o.x - o.ww; const b = o.fam === 'roll' ? o.meet + 300 : o.fam === 'over' ? o.x1 : o.giant ? o.x1 + 60 : o.x + o.ww;
     if (w.gaps.some((g) => g.x1 > a - 40 && g.x0 < b + 40)) add('new hazard at a hole or lip', a, o.kind);
     if (w.obs.some((q) => q.x + q.w / 2 > a - 30 && q.x - q.w / 2 < b + 30)) add('new hazard with another inside it', a, o.kind);
     const at = (q) => (q.fam === 'roll' ? q.meet : q.fam === 'chase' ? q.xs : q.x); if (w.haz2.some((q) => q !== o && at(q) > a - 30 && at(q) < b + 30)) add('new hazards overlapping', a, o.kind);
