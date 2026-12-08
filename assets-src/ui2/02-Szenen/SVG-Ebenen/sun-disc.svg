@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 172">
+  <title>Sonnenscheibe</title>
+  <defs><linearGradient id="sun" x2="0" y2="1" gradientUnits="objectBoundingBox">
+<stop stop-color="#ffe6b7"/><stop offset="1" stop-color="#ffc98e"/>
+</linearGradient>
+  </defs>
+<circle cx="86" cy="86" r="81" fill="url(#sun)"/>
+</svg>

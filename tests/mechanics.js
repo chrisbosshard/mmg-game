@@ -138,6 +138,7 @@ for (const [biome, kind] of [['zurich', 'girder'], ['zurich', 'snowball'], ['alp
     await startRide(p); const s = await until(p, (q) => q.stats.hazardsPassed >= 3, { label: kind, ms: 60000 });
     const hints = (await p.evaluate(() => window.__mmgToasts)).filter((m) => m.startsWith('hint:')); assert.ok(!s.crashed); assert.deepStrictEqual(s.stats.unfair, []);
     assert.strictEqual(hints.length, 1, 'one hint: ' + JSON.stringify(hints)); console.log(`  ${kind}: ${s.stats.hazardsPassed} passed, hint "${hints[0].slice(6, 60)}..."`);
+    const gh = (await p.evaluate(() => window.__mmgToasts)).filter((m) => m.startsWith('hint(gauge):')); assert.ok(gh.length <= 1, '[M3-N] the gauge hint at most once a run: ' + JSON.stringify(gh)); // [M3-N] logged apart (hint(gauge):), never shown over another hint
   });
   sc(`${biome}: ${kind} handled wrong ends the run`, { autopilot: 'safe', startBiome: biome, patterns: { H: kind, S: 'skip', B: 'cruise' }, wrongHaz: true, hz2On: true, timeScale: 2 }, async (p) => {
     await startRide(p); const s = await until(p, (q) => q.crashed, { label: kind + ' wrong', allowCrash: true, ms: 60000 }); assert.strictEqual(s.kind, kind);
@@ -569,6 +570,55 @@ sc('loop: camera pulled back before entry, a tap inside does nothing and queues 
   await gw(p, 0.2); const s2 = await st(p); assert.ok(s2.grounded, 'no jump queued for the exit (still on the snow 0.2 s later)'); assert.ok(!(await p.evaluate(() => window.__mmgToasts || [])).some((m) => /perfect/i.test(m)), 'no "perfect loop" callout'); console.log(`  ${taps} taps inside the loop: nothing`); await go(p);
   console.log(`  camera scale normal ${maxS.toFixed(2)} -> in loop ${minS.toFixed(2)}, loops built ${s.loopsBuilt}`);
   assert.ok(minS < maxS * 0.95, 'pulls back further for the loop'); assert.ok((2 * 312 + 120) * minS < 720, 'whole loop in view'); assert.strictEqual(s.stats.perfectLoops, undefined, 'no perfect-loop count any more'); assert.strictEqual(s.loopsBuilt, 1);
+});
+
+// ---- [M3-N] the hearts multiplier (x1..x5) and its trick gauge ----
+const GL = (p, op, a, b) => p.evaluate(([o, x, y]) => window.__mmgDebug.gaugeLab(o, x, y), [op, a, b]);
+sc('hearts multiplier: the gauge fills by trick value (different tricks more, Clean / Gap / plain jumps nothing), each level needs more, x5 is the cap, a heart is worth 5 x the level', { autopilot: false, startBiome: 'zurich', seed: 3, freezeAt: 0.05 }, async (p) => {
+  await startRide(p); await p.waitForTimeout(400);
+  let g = await GL(p, 'set', 1, 0); const need = g.need; assert.ok(need.every((v, i) => i === 0 || v > need[i - 1]), 'each level needs more: ' + need);
+  g = await GL(p, 'chain', [[8, 'Clean'], [10, 'Gap']]); assert.strictEqual(g.gauge, 0, 'a plain jump (Clean, Gap) fills nothing');
+  g = await GL(p, 'chain', [[25, 'Backflip', 'backflip']]); assert.strictEqual(g.gauge, 25, 'one trick: its points');
+  await GL(p, 'set', 1, 0); g = await GL(p, 'chain', [[25, 'Backflip', 'backflip'], [15, 'Grab', 'grab'], [8, 'Clean']]); assert.strictEqual(+g.gauge.toFixed(2), +(40 * 1.35).toFixed(2), 'two different tricks: x1.35, Clean not counted (' + g.gauge + ')');
+  await GL(p, 'set', 1, 0); g = await GL(p, 'chain', [[25, 'Backflip', 'backflip'], [25, 'Backflip', 'backflip']]); assert.strictEqual(g.gauge, 50, 'the same trick twice: no variety bonus');
+  await GL(p, 'set', 1, 0); g = await GL(p, 'add', need[0] - 1); assert.strictEqual(g.lv, 1, 'just under the first threshold');
+  g = await GL(p, 'add', 1); assert.strictEqual(g.lv, 2, 'x2 at ' + need[0]); assert.strictEqual(g.gauge, 0, 'the gauge starts over');
+  g = await GL(p, 'add', need[1] + need[2] + need[3] + 5000); assert.strictEqual(g.lv, 5, 'x5'); assert.ok(g.gauge <= g.size, 'capped at x5 with a full gauge'); assert.strictEqual(g.lvMax, 5);
+  const toasts = await p.evaluate(() => window.__mmgToasts.filter((m) => /^level: /.test(m))); assert.ok(toasts.includes('level: 2') && toasts.includes('level: 5'), 'a callout on each level up: ' + toasts);
+  assert.strictEqual(await p.evaluate(() => document.querySelector('#hudLv').textContent), 'Hearts ×5', 'the level-up callout under the multiplier');
+  // hearts: 5 x the level when taken
+  const h0 = await GL(p, 'set', 1, 0); let want = h0.heartPts;
+  for (const lv of [1, 2, 3, 4, 5, 3]) { await GL(p, 'set', lv, 0); g = await GL(p, 'heart', 2); want += 2 * 5 * lv; }
+  assert.strictEqual(g.heartPts, want, 'heart points = sum of 5 x level: ' + g.heartPts + ' / ' + want);
+  assert.strictEqual(g.heartsAt.reduce((a, n, i) => a + n * 5 * (i + 1), 0) - (h0.heartsAt.reduce((a, n, i) => a + n * 5 * (i + 1), 0)), want - h0.heartPts, 'hearts per level add up');
+});
+sc('hearts multiplier: it drains on the snow (faster higher up); empty = one level down, part-filled (never straight to x1); a lost chain costs gauge, not a level', { autopilot: false, startBiome: 'zurich', seed: 3, freezeAt: 0.05 }, async (p) => {
+  await startRide(p); await p.waitForTimeout(400);
+  let g = await GL(p, 'set', 4, 10); const d = g.drain; assert.ok(d.every((v, i) => i === 0 || v > d[i - 1]), 'the drain grows with the level: ' + d);
+  g = await GL(p, 'drain', 0.6 + 10 / d[3] + 0.05); assert.strictEqual(g.lv, 3, 'x4 emptied: x3, not x1'); assert.ok(Math.abs(g.fill - 0.5) < 0.05, 'restarts half full: ' + g.fill);
+  g = await GL(p, 'set', 5, 0); g = await GL(p, 'drain', 0.7); assert.strictEqual(g.lv, 4, 'one step at a time');
+  g = await GL(p, 'set', 1, 30); g = await GL(p, 'drain', 30); assert.strictEqual(g.lv, 1); assert.strictEqual(g.gauge, 0, 'x1 drains to empty and stays');
+  g = await GL(p, 'set', 3, 200); g = await GL(p, 'chain', [[25, 'Backflip', 'backflip']], 'lost'); assert.strictEqual(g.lv, 3, 'a lost chain keeps the level'); assert.ok(Math.abs(g.gauge - (200 - 0.25 * g.size)) < 0.01, 'and costs a quarter of the gauge: ' + g.gauge);
+  g = await GL(p, 'set', 2, 50); g = await GL(p, 'chain', [[25, 'Backflip', 'backflip']]); assert.strictEqual(g.gauge, 75, 'a fill');
+  const before = g.gauge; g = await GL(p, 'drain', 0.5); assert.strictEqual(g.gauge, before, 'no drain right after a fill (grace)');
+});
+for (const [vw, vh] of [[390, 844], [1280, 720]]) sc(`hearts multiplier (${vw}x${vh}): the HUD keeps its layout (score 0 to 5,000,000, x1 to x5, gauge empty to full); the demo has no gauge`, { autopilot: false, startBiome: 'zurich', seed: 3, freezeAt: 0.05 }, async (p) => {
+  const demo = await p.evaluate(() => window.__mmgDebug.gaugeLab('add', 9999)); assert.ok(demo.demo && demo.lv === 1 && demo.gauge === 0, 'the demo world is untouched: ' + JSON.stringify(demo));
+  await startRide(p); await p.waitForTimeout(400);
+  const boxes = () => p.evaluate(() => ['.hud-score-plq', '#hudBestPlq', '#hudMult', '#hudHearts', '#hudStage', '#btnPause', '#btnMute'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); }));
+  const b0 = await boxes();
+  for (const [sc2, lv, fill] of [[5, 1, 0], [98765, 2, 60], [1234567, 4, 200], [5000000, 5, 420]]) {
+    await GL(p, 'set', lv, fill); await GL(p, 'score', sc2); await p.waitForTimeout(200);
+    assert.deepStrictEqual(await boxes(), b0, 'no layout shift at score ' + sc2 + ' x' + lv);
+  }
+  assert.strictEqual(await p.evaluate(() => document.querySelector('#hudMultN').textContent), '×5');
+}, { viewport: { width: vw, height: vh }, touch: vw < vh });
+sc('hearts multiplier: the trickster bot climbs (x3 or more within 3000 m) and heart points equal 5 x level per heart; hearts stay below distance + tricks', { autopilot: true, startBiome: 'zurich', seed: 11, freezeAt: 0.05 }, async (p) => {
+  await startRide(p); await p.waitForTimeout(400);
+  let s; for (let i = 0; i < 80; i++) { s = await p.evaluate(() => { window.__mmgDebug.stepSync(600); return window.__mmgDebug.state(); }); if (s.crashed || s.metres > 3000) break; }
+  assert.ok(!s.crashed, 'no crash'); assert.ok(s.stats.lvMax >= 3, 'reached x' + s.stats.lvMax);
+  assert.strictEqual(s.heartPts, s.stats.heartsAt.reduce((a, n, i) => a + n * 5 * (i + 1), 0), 'heart points = sum 5 x level');
+  assert.ok(s.heartPts < s.distPts + s.tricks, 'the hearts do not dwarf distance and tricks together: ' + [s.heartPts, s.distPts, s.tricks]);
 });
 
 (async () => {

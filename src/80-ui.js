@@ -4,7 +4,11 @@
 const hud = $('hud');
 const hudUp = $('hudUp'); const hudUpIcon = $('hudUpIcon'); const hudUpName = $('hudUpName'); const hudUpBar = $('hudUpBar');
 const hudScore = $('hudScore'); const hudHeartsN = $('hudHeartsN'); const hudHearts = $('hudHearts'); const hudRec = $('hudRec'); const hudHint = $('hudHint'); const hudStage = $('hudStage');
-let hudLast = { score: -1, hearts: -1, stage: '' };
+// [M3-Q] [M3-N] the plaques: BEST, the hearts multiplier and its gauge. Every HUD write happens only when its value changes (the
+// gauge in 1/80 steps, as a transform): no per-frame DOM work
+const hudBest = $('hudBest'); const hudBestPlq = $('hudBestPlq'); const hudMult = $('hudMult'); const hudMultN = $('hudMultN'); const hudGauge = $('hudGauge'); const hudLv = $('hudLv');
+const HUD_NEW = () => ({ score: -1, hearts: -1, stage: '', best: -1, beaten: null, lv: -1, g: -1 });
+let hudLast = HUD_NEW();
 function currentRider() { return ROSTER[App.riderIdx] || ROSTER[0]; }
 function buildFlags() {
   const out = []; const me = Board.myKey(App.nick); const rec = Board.record();
@@ -23,11 +27,11 @@ function startRun() {
   run.myBest = Board.myBest(App.nick);
   run.flags = buildFlags().filter((f) => f.x > run.startX + 200);
   App.paused = false; App.frozen = false; Input.clear(); touchButtons(false); Ctl.down = false; Ctl.origin = null;
-  hudLast = { score: -1, hearts: -1, stage: '' }; hudToneReset();
+  hudLast = HUD_NEW(); hudLv.textContent = ''; run.gaugeHinted = false;
   renderHudRecord(false);
   hudHint.textContent = howTo(); hudHint.style.opacity = '1'; hudUpgrade(false);
   clearTimeout(hintT); hintT = setTimeout(() => { if (hudHint) hudHint.style.opacity = '0'; }, 5000);
-  show('ride');
+  show('ride'); measureHud();
   if (run.seg.id !== 'zurich') banner(BIOME[run.seg.id].name, 'Tricks ' + multText(biomeMult()));
 }
 /* rival flags: where the top 10 players' best runs ended */
@@ -53,31 +57,30 @@ function renderHudRecord(beaten) {
 function updateHud() {
   { const bh = $('bannerHost'); if (bh && bh.firstChild && R && cam) { const ry = H / 2 + (R.y - cam.y) * cam.s; const dim = ry < H * 0.5 || !!(world && world.paths.some((q) => q.mode === 'loop' && R.x > q.entryX - 900 && R.x < q.xe + q.drift + q.R + 300)); if (bh.dataset.dim !== String(dim)) { bh.dataset.dim = String(dim); bh.style.opacity = dim ? '0.25' : '1'; bh.style.transition = 'opacity 0.15s'; } } } // (round 17) the scene banner never sits over the rider
   if (run.score !== hudLast.score) { hudScore.textContent = fmt(run.score); hudLast.score = run.score; }
+  { const best = Math.max(run.myBest || 0, run.score); if (best !== hudLast.best) { hudBest.textContent = fmt(best); hudLast.best = best; } // [M3-Q] BEST: your best so far, or this run once it is past it
+    const beaten = run.myBest > 0 && run.score > run.myBest; if (beaten !== hudLast.beaten) { hudBestPlq.classList.toggle('beaten', beaten); hudLast.beaten = beaten; } }
+  if (run.lv !== hudLast.lv) { hudMultN.textContent = '×' + run.lv; hudMult.dataset.lv = String(run.lv); hudMult.setAttribute('aria-label', 'Hearts multiplier ×' + run.lv); hudLast.lv = run.lv; } // [M3-N]
+  { const g = Math.round(gaugeFill() * 80); if (g !== hudLast.g) { hudGauge.style.transform = 'scaleX(' + (g / 80).toFixed(4) + ')'; hudLast.g = g; } }
   const hv = run.hearts; if (hv !== hudLast.hearts) { hudHeartsN.textContent = String(run.hearts); hudLast.hearts = hv; }
   const st = BIOME[run.seg.id].name + ' · Tricks ' + multText(biomeMult());
   if (st !== hudLast.stage && hudStage) { hudStage.textContent = st; hudLast.stage = st; }
 }
-/* (round 24) the HUD's tone: snow type on dark scenery, ink type on bright skies (High Alps by day, Tundra). A few times a
-   second each HUD group takes the tone with the better contrast against the scene's own colour behind it; it switches
-   only when the other tone is clearly better (no flicker).
-   (round 25) the colour comes from the backdrop's palette (the sky near the top, the hillside under the brake button),
-   not from the canvas: reading the stage back (drawImage into a small canvas + getImageData) made a graphics card copy
-   the whole frame to memory up to 14 times a second, which stuttered in real browsers and never showed in software rendering. */
-const HUD_TONE = { t: 0, groups: null };
-function hudToneReset() { if (HUD_TONE.groups) for (const q of HUD_TONE.groups) { q.ink = false; q.host.classList.remove(q.cls); } HUD_TONE.t = 0; }
-function hudTone(force) {
-  const tn = performance.now(); if (!force && tn - HUD_TONE.t < 350) return; HUD_TONE.t = tn;
-  if (!HUD_TONE.groups) HUD_TONE.groups = [{ host: hud, cls: 'ink-l', ink: false, at: 0.25 }, { host: hud, cls: 'ink-r', ink: false, at: 0.25 }, { host: hud, cls: 'ink-rec', ink: false, at: 0.25 },
-    { host: hud, cls: 'ink-b', ink: false, at: 0.6 }, { host: hud, cls: 'ink-t', ink: false, at: -1 }];
-  const P = Backdrop.P; if (!P || !P.skyTop || !P.skyMid) return;
-  const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-  for (const q of HUD_TONE.groups) {
-    const c = q.at < 0 ? (P.body || P.skyMid) : mixRgb(P.skyTop, P.skyMid, q.at); // the brake button sits on the hillside
-    const L = 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
-    const snow = (0.891 + 0.05) / (L + 0.05); const ink = (L + 0.05) / (0.0164 + 0.05);
-    const want = q.ink ? !(snow > ink * 1.3) : ink > snow * 1.3 && snow < 4.5;
-    if (want !== q.ink) { q.ink = want; q.host.classList.toggle(q.cls, want); }
-  }
+// [M3-Q] (round 27) the HUD's tone switching (round 24/25: snow or ink type by the scene's colour) is gone: the plaques bring
+// their own ground, legible on every scene
+// the HUD groups' size, for the canvas popups and callouts to keep clear of (measured here, never per frame)
+function measureHud() {
+  requestAnimationFrame(() => { try { const l = hud.querySelector('.hud-l').getBoundingClientRect(); const r = hud.querySelector('.hud-r').getBoundingClientRect(); if (l.width > 0) { HUDBOX.lW = Math.round(l.right); HUDBOX.lH = Math.round(Math.max(l.bottom, 40) + 30); /* room for the power-up row */ HUDBOX.rW = Math.round(W - r.left); HUDBOX.rH = Math.round(r.bottom); } } catch (e) { /* keep the defaults */ } });
+}
+// [M3-N] a level up: a short callout under the multiplier ("Hearts x3"); a level down is quiet
+let lvT = 0;
+function hudLevelUp(lv) {
+  if (demo) return; hudLv.textContent = ''; const t = el('span', 'tag', S.heartsLevel.replace('{n}', String(lv))); hudLv.append(t);
+  clearTimeout(lvT); lvT = setTimeout(() => { hudLv.textContent = ''; }, 1650); if (window.__mmgToasts) window.__mmgToasts.push('level: ' + lv);
+}
+// [M3-N] the first time the gauge moves in a run, during the first three runs on this device: one line on what it does
+function gaugeHintOnce() {
+  if (demo || !run || run.gaugeHinted || hintBusy()) return; run.gaugeHinted = true; // never over another hint (a hazard's first-meeting hint matters more): tried again at the next gauge move
+  const n = Number(lsGet('mmgride.gaugeHints')) || 0; if (n >= 3) return; lsSet('mmgride.gaugeHints', String(n + 1)); showHint(S.gaugeHint, 'gauge');
 }
 // the active upgrade: icon, name and a draining timer bar
 function hudUpgrade(fresh) {
@@ -89,10 +92,12 @@ function hudUpgrade(fresh) {
     const g = hudUpIcon.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, 36, 36); drawUpgradeIcon(g, u.kind, 18, 18, 16, 0);
     hudUp.style.setProperty('--c', UPGRADES[u.kind].col);
   }
-  hudUpBar.style.transform = 'scaleX(' + clamp(u.t / u.dur, 0, 1).toFixed(3) + ')';
+  const q = Math.round(clamp(u.t / u.dur, 0, 1) * 100); if (q !== hudUpQ || fresh) { hudUpQ = q; hudUpBar.style.transform = 'scaleX(' + (q / 100).toFixed(2) + ')'; } // [M3-Q] written only when it changes (1/100 steps)
 }
+let hudUpQ = -1;
 let hintT = 0;
-function showHint(txt) { hudHint.textContent = txt; hudHint.style.opacity = '1'; clearTimeout(hintT); hintT = setTimeout(() => { hudHint.style.opacity = '0'; }, 2600); if (window.__mmgToasts) window.__mmgToasts.push('hint: ' + txt); }
+function showHint(txt, tag) { hudHint.textContent = txt; hudHint.style.opacity = '1'; clearTimeout(hintT); hintT = setTimeout(() => { hudHint.style.opacity = '0'; }, txt.length > 70 ? 4200 : 2600); if (window.__mmgToasts) window.__mmgToasts.push((tag ? 'hint(' + tag + '): ' : 'hint: ') + txt); } // [M3-N] tag: the gauge hint is logged apart from the control and hazard hints
+const hintBusy = () => hudHint.style.opacity === '1' && hudHint.textContent !== ''; // [M3-N] a hint is on screen now
 let pulseT = 0;
 function heartPulse() { hudHearts.classList.add('pulse'); clearTimeout(pulseT); pulseT = setTimeout(() => hudHearts.classList.remove('pulse'), 140); }
 function checkRecord(force) {
@@ -106,20 +111,20 @@ function checkRecord(force) {
 }
 function banner(a, b) {
   const host = $('bannerHost'); host.textContent = ''; App.bannerAt = performance.now(); // callouts keep below it while it shows
-  const d = el('div', 'banner' + (a === S.newRecord ? ' rec' : '')); d.append(el('div', 'b1', a)); if (b) d.append(el('div', 'b2', b)); host.append(d);
+  const d = el('div', 'banner' + (a === S.newRecord ? ' rec' : '')); d.append(el('div', 'b1 plq', a)); if (b) d.append(el('div', 'b2 tag', b)); host.append(d); // [M3-Q] on plaques
   setTimeout(() => { if (d.parentNode) d.remove(); }, 2700);
-  if (App.screen === 'ride') hudTone(true);
 }
 let toastT = 0;
 function toast(msg) {
   if (demo) return;
-  const host = $('toastHost'); host.textContent = ''; const d = el('div', 'toast', msg); host.append(d);
+  const host = $('toastHost'); host.textContent = ''; const d = el('div', 'toast tag', msg); host.append(d); /* [M3-Q] a snow tag */
   clearTimeout(toastT); toastT = setTimeout(() => { host.textContent = ''; }, 2400);
   if (window.__mmgToasts) window.__mmgToasts.push(msg);
 }
 async function finishRun() {
   const rider = currentRider();
-  const r = { score: run.score, hearts: run.hearts, rider: rider.id, charity: App.charityId, nick: App.nick || 'Someone', metres: run.metres, dist: Math.floor(run.maxX / PX_PER_M), flips: run.flipsTotal, kind: R.crashKind, biome: BIOME[run.seg.id].name, biomes: run.biomesDone + 1 };
+  const r = { score: run.score, hearts: run.hearts, heartPts: run.heartPts, rider: rider.id, charity: App.charityId, nick: App.nick || 'Someone', metres: run.metres, dist: Math.floor(run.maxX / PX_PER_M), flips: run.flipsTotal, kind: R.crashKind, biome: BIOME[run.seg.id].name, biomes: run.biomesDone + 1,
+    distPts: run.distPts, tricks: run.tricks, lvMax: run.stats.lvMax }; // [M3-N] the breakdown on the end sheet; heartPts also goes to the board
   const prevRecord = run.recordBest;
   App.lastRun = r;
   renderOver(r, null, prevRecord);
@@ -138,6 +143,10 @@ function snapshotHot() {
     if (hot && typeof hot.snapshot === 'function') hot.snapshot({ screen: App.screen === 'ride' || App.screen === 'pause' || App.screen === 'over' ? 'charity' : App.screen, rider: currentRider().id, charity: App.charityId });
   } catch (e) { /* ignore */ }
 }
+// [M3-E] the title and the two screens just before a ride (rider choice, charity) run the start scene's demo world unseen under
+// their still picture, as every menu did before Version 33: the backdrop strips, props, obstacles and hearts it meets are then made before
+// the ride, which opens on its scenery without a stall at its first hazards (tools/ridestart.js, tools/startfps*.js)
+const DEMO_BEHIND = { title: true, roster: true, charity: true };
 function show(name) {
   const from = App.screen;
   if (name !== 'pause') App.prevScreen = from === 'pause' ? App.prevScreen : from;
@@ -151,7 +160,9 @@ function show(name) {
   if (name === 'roster') renderRosterSel(true);
   if (name === 'charity') renderCharity();
   if (name === 'board') renderBoard();
-  const focusMap = { title: 'btnPlay', roster: null, charity: null, over: 'btnAgain', board: 'boardBack', pause: 'btnResume' };
+  if (name === 'howto') renderHowto();
+  preloadNext(name);
+  const focusMap = { title: 'btnPlay', roster: null, charity: null, over: 'btnAgain', board: 'boardBack', pause: 'btnResume', howto: 'btnHowtoPlay' };
   requestAnimationFrame(() => {
     let f = focusMap[name] ? $(focusMap[name]) : null;
     if (name === 'roster') f = gridEl.children[App.riderIdx];
@@ -162,14 +173,24 @@ function show(name) {
   snapshotHot();
 }
 
+/* [M3-Q] the menus stand on the pack's still pictures (CSS backgrounds of the screens): the next screen's picture is asked for
+   while this one shows, so it is there when the button is pressed (each picture once: the browser cache does the rest) */
+const MENU_BG = { title: 'gameplay', howto: 'gameplay', roster: 'rider', charity: 'charity', board: 'charity' };
+const MENU_NEXT = { title: ['rider'], howto: ['rider'], roster: ['charity'], charity: [], board: ['rider'], over: ['rider', 'charity'] };
+const bgAsked = new Set();
+function preloadNext(name) {
+  for (const k of MENU_NEXT[name] || []) { if (bgAsked.has(k)) continue; bgAsked.add(k); const im = new Image(); im.decoding = 'async'; im.src = 'art/ui/scene-' + k + '.webp'; }
+}
+const isMenu = (n) => n in MENU_BG;
 /* title */
 function renderTitle() {
   const logo = $('ttl'); logo.textContent = '';
-  // (round 24) the wordmark: a leading all-caps word ("MMG") as a small tracked mark over the name in light type
+  // (round 24) the wordmark: a leading all-caps word ("MMG") as a small mark over the name; [M3-Q] the name on the snow plaque
   const parts = S.title.split(' '); const mark = parts.length > 1 && /^[A-Z0-9&]{2,5}$/.test(parts[0]) ? parts[0] : '';
   if (mark) { logo.append(el('span', 'wm-mark', mark)); logo.append(el('span', 'sr', ' ')); }
-  logo.append(el('span', 'wm-name', mark ? parts.slice(1).join(' ') : S.title));
-  $('ttlTag').textContent = S.tagline; /* shown on the charity screen as its intro line */ $('btnPlay').textContent = S.play; $('btnBoard').textContent = S.leaderboard; $('ttlFoot').textContent = S.footer;
+  logo.append(el('span', 'plq wm-name', mark ? parts.slice(1).join(' ') : S.title));
+  $('ttlKicker').textContent = S.footer || S.tagline; $('ttlKicker').hidden = !(S.footer || S.tagline); // the Christmas line under the plaque
+  $('ttlTag').textContent = S.tagline; /* shown on the charity screen as its intro line */ $('btnPlay').textContent = S.play; $('btnBoard').textContent = S.leaderboard; $('ttlFoot').textContent = S.footer; $('btnHowto').textContent = S.howToTitle;
   const rl = $('ttlRecord'); rl.textContent = '';
   const rec = Board.record();
   if (rec) { rl.append('Record to beat: '); rl.append(el('b', null, fmt(rec.best))); rl.append(' by ' + Board.displayName(rec)); }
@@ -197,6 +218,7 @@ function renderRosterSel(scroll) {
   const pv = $('pvPhoto'); pv.textContent = ''; pv.append(riderSpriteLarge(r) || riderPicture(r, 360)); Sprites.want(r.id); // the full-body sprite on the confirmation
   $('pvName').textContent = r.name; $('pvRole').textContent = r.role;
   $('btnRider').textContent = S.confirmRider.replace('{name}', r.name.split(' ').filter((p) => !/^(dr|prof)\.?$/i.test(p))[0] || r.name);
+  placeRiderButton();
   if (scroll) { const t = gridEl.children[App.riderIdx]; if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest' }); }
   snapshotHot();
 }
@@ -216,31 +238,16 @@ gridEl.addEventListener('keydown', (e) => {
 function confirmRider() { Sprites.want(currentRider().id); lsSet('mmgride.last', JSON.stringify({ rider: currentRider().id, charity: App.charityId })); show('charity'); }
 $('btnRider').addEventListener('click', confirmRider);
 
-/* preview rider (drawn) */
-const pvCanvas = $('pvRider'); const pvCtx = pvCanvas.getContext('2d');
-const pvScarf = [];
-function drawPreview(t) {
-  const rect = pvCanvas.getBoundingClientRect(); if (rect.width < 2) return;
-  const d = Math.min(2, window.devicePixelRatio || 1); const cw = Math.round(rect.width * d); const ch = Math.round(rect.height * d);
-  if (pvCanvas.width !== cw || pvCanvas.height !== ch) { pvCanvas.width = cw; pvCanvas.height = ch; }
-  pvCtx.setTransform(1, 0, 0, 1, 0, 0); pvCtx.clearRect(0, 0, cw, ch);
-  const sc = Math.min(cw / 90, ch / 110); const L = currentRider().look;
-  pvCtx.setTransform(sc, 0, 0, sc, cw * 0.52, ch - 10 * sc);
-  pvCtx.fillStyle = 'rgba(31,33,64,0.08)'; pvCtx.beginPath(); pvCtx.ellipse(0, 1, 40, 5, 0, 0, TAU); pvCtx.fill();
-  pvCtx.rotate(-0.06);
-  { // a rider with a sprite: its race pose here (the big preview shows the neutral pose); the drawn rider otherwise
-    const id = currentRider().id; Sprites.want(id);
-    if (Sprites.ready(id)) { const m = Sprites.meta(id, 'race'); const n = Sprites.meta(id, 'neutral'); const k = 86 / (n.bbox[3] - n.bbox[1]); const S = Sprites.man.size || 512; pvCtx.rotate(-m.board.angle * Math.PI / 180); pvCtx.drawImage(Sprites.sets.get(id).img.race, -m.board.cx * k, -m.board.cy * k, S * k, S * k); return; }
-  }
-  // waving scarf
-  pvCtx.strokeStyle = L.scarf; pvCtx.lineCap = 'round';
-  for (let i = 0; i < 12; i++) {
-    const x0 = 3 - i * 5.5; const x1 = 3 - (i + 1) * 5.5;
-    const y0 = -48 + Math.sin(t * 6 - i * 0.7) * i * 0.6 + i * 0.6; const y1 = -48 + Math.sin(t * 6 - (i + 1) * 0.7) * (i + 1) * 0.6 + (i + 1) * 0.6;
-    pvCtx.lineWidth = lerp(6, 3, i / 12); pvCtx.beginPath(); pvCtx.moveTo(x0, y0); pvCtx.lineTo(x1, y1); pvCtx.stroke();
-  }
-  drawRiderBody(pvCtx, L, { crouch: 3 + Math.sin(t * 2) * 1.5, tuck: 0, t, arms: 0 });
+/* [M3-Q] one CONTINUE button: in the stage on a wide screen, under the tray on a phone held upright (moved, not copied, so
+   its id, focus order and tests stay the same) */
+const phoneMQ = window.matchMedia ? window.matchMedia('(orientation: portrait) and (max-width: 720px)') : null;
+function placeRiderButton() {
+  const b = $('btnRider'); const host = phoneMQ && phoneMQ.matches ? document.querySelector('#scr-roster .bottombar') : document.querySelector('#scr-roster .rs-go');
+  if (host && b.parentNode !== host) host.append(b);
 }
+if (phoneMQ) { const f = () => placeRiderButton(); if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', f); else if (phoneMQ.addListener) phoneMQ.addListener(f); }
+// [M3-Q] the role line on the nameplate: config showRoleLine (shown by default)
+if (CFG.showRoleLine === false) document.documentElement.dataset.role = 'off';
 
 /* charity */
 const charEl = $('charities');
@@ -254,11 +261,13 @@ function renderCharity() {
     const b = el('button', 'charity'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', App.charityId === c.id ? 'true' : 'false');
     b.tabIndex = (App.charityId ? App.charityId === c.id : c === CHARITIES[0]) ? 0 : -1;
     b.style.setProperty('--c', c.color);
+    const ic = el('span', 'ci'); ic.setAttribute('aria-hidden', 'true'); ic.style.backgroundImage = 'url(art/ui/icon-' + c.icon + '.svg)'; b.append(ic); // [M3-Q] the card's picture
     b.append(el('span', 'cn', c.name)); if (c.blurb) b.append(el('span', 'cb', c.blurb));
     b.addEventListener('click', () => { App.charityId = c.id; Sound.click(); renderCharity(); const n = charEl.children[CHARITIES.indexOf(c)]; if (n) n.focus(); snapshotHot(); });
     charEl.append(b);
   });
   $('btnStart').disabled = !App.charityId;
+  { const ch = CHARITY_BY_ID[App.charityId]; $('charBlurb').textContent = ch ? ch.blurb : S.tagline; } // [M3-Q] the chosen charity's line under the cards (the tagline before a choice)
 }
 charEl.addEventListener('keydown', (e) => {
   const dirs = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }; if (!(e.key in dirs)) return;
@@ -285,7 +294,7 @@ $('btnStart').addEventListener('click', beginFromCharity);
     sel.append(new Option('Normal start (' + BIOME[BIOME_ORDER[0]].name + ')', ''));
     BIOME_IDS.forEach((id) => sel.append(new Option(BIOME[id].name, id)));
     sel.value = App.startBiome;
-    sel.addEventListener('change', () => { App.startBiome = BIOME[sel.value] ? sel.value : ''; lsSet('mmgride.start', App.startBiome); sels.forEach((o) => { o.value = App.startBiome; }); });
+    sel.addEventListener('change', () => { App.startBiome = BIOME[sel.value] ? sel.value : ''; lsSet('mmgride.start', App.startBiome); sels.forEach((o) => { o.value = App.startBiome; }); Art.prime(startScene()); if (demo && DEMO_BEHIND[App.screen]) resetWorld(currentRider().look, true); }); // [M3-E] the chosen scene's art first
     sel.addEventListener('keydown', (e) => e.stopPropagation()); // arrow keys and Space belong to the list here
   });
 })();
@@ -300,7 +309,12 @@ function renderOver(r, res, prevRecord) {
   $('overSub').textContent = rider.name + (ch ? ' · riding for ' + ch.name : '');
   $('overScore').textContent = fmt(r.score);
   const st = $('overStats'); st.textContent = '';
-  [['Distance', fmt(r.metres) + ' m'], ['Hearts', String(r.hearts)], ['Flips', String(r.flips)]].forEach(([k, v]) => { const s = el('div', 'stat'); s.append(el('dt', null, k)); s.append(el('dd', null, v)); st.append(s); });
+  // [M3-Q] [M3-N] the score breakdown: distance, hearts (with the highest multiplier reached), tricks; each with its points
+  const hp = r.heartPts != null ? r.heartPts : r.hearts * SCORE.heart; const tp = r.tricks != null ? r.tricks : Math.max(0, r.score - hp - (r.distPts || r.metres));
+  const row = (k, sub, v, lv) => { const s = el('div', 'stat'); const dt = el('dt', null, k); if (sub) dt.append(el('small', null, sub)); s.append(dt); const dd = el('dd', null, v); if (lv) dd.append(lv); s.append(dd); st.append(s); };
+  row('Distance', fmt(r.metres) + ' m', fmt(r.distPts != null ? r.distPts : r.metres));
+  row('Hearts', r.hearts + (r.hearts === 1 ? ' heart' : ' hearts'), fmt(hp), r.lvMax > 1 ? el('span', 'lvtag', 'best ×' + r.lvMax) : null);
+  row('Tricks', r.flips + (r.flips === 1 ? ' flip' : ' flips'), fmt(tp));
   { const rc = $('overReached'); rc.textContent = ''; rc.append('Reached '); rc.append(el('b', null, r.biome)); if (r.biomes > 1) rc.append(' · ' + r.biomes + ' places'); }
   const bd = $('overBadges'); bd.textContent = ''; const note = $('overNote'); note.textContent = '';
   if (!res) { note.textContent = 'Saving…'; }
@@ -315,6 +329,14 @@ function renderOver(r, res, prevRecord) {
     note.textContent = res.note || (Board.mode === 'local' ? 'Saved on this device only.' : '');
   }
   $('btnAgain').textContent = S.rideAgain; $('btnChange').textContent = S.changeRider; $('btnOverBoard').textContent = S.leaderboard;
+  renderDonate($('overDonate'), r.charity);
+}
+// [M3-Q] the donation split as it stands (small bars with the charities' pictures), on the end sheet
+function renderDonate(host, mine) {
+  host.textContent = ''; if (!Board.entries.length) return; const { per } = Board.split();
+  host.append(el('div', 'dl', S.donationTitle));
+  CHARITIES.forEach((c) => { const pct = per[c.id] || 0; const d = el('div', 'dbar'); const ic = el('span', 'ic'); ic.style.backgroundImage = 'url(art/ui/icon-' + c.icon + '.svg)'; d.append(ic);
+    d.append(el('span', 'nm', c.name + (c.id === mine ? ' (yours)' : ''))); d.append(el('span', 'pc', pct + ' %')); d.append(el('span', null)); const tr = el('span', 'tr'); const f = el('i'); f.style.width = clamp(pct, 0, 100) + '%'; tr.append(f); d.append(tr); host.append(d); });
 }
 $('btnAgain').addEventListener('click', () => startRun());
 $('btnChange').addEventListener('click', () => show('roster'));
@@ -348,7 +370,7 @@ function renderBoard() {
   const money = (pct) => { if (DONATION.pot == null) return ''; try { return ' · ' + new Intl.NumberFormat('de-CH', { style: 'currency', currency: DONATION.currency, maximumFractionDigits: 0 }).format(DONATION.pot * pct / 100); } catch (e) { return ' · ' + DONATION.currency + ' ' + fmt(DONATION.pot * pct / 100); } };
   CHARITIES.forEach((c) => {
     const pct = per[c.id] || 0; const row = el('div', 'sbar'); row.style.setProperty('--c', c.color);
-    const top = el('div', 'top'); top.append(el('span', null, c.name)); top.append(el('span', null, pct + ' %' + money(pct))); row.append(top);
+    const top = el('div', 'top'); const nm = el('span', null); const ic = el('i'); ic.style.backgroundImage = 'url(art/ui/icon-' + c.icon + '.svg)'; nm.append(ic); nm.append(c.name); top.append(nm); /* [M3-Q] with the card's picture */ top.append(el('span', null, pct + ' %' + money(pct))); row.append(top);
     const tr = el('div', 'track'); const fill = el('div', 'fill'); fill.style.width = clamp(pct, 0, 100) + '%'; tr.append(fill); row.append(tr); sp.append(row);
   });
   if (open > 0) { const row = el('div', 'sbar'); const top = el('div', 'top'); top.append(el('span', null, 'Not yet assigned')); top.append(el('span', null, open + ' %' + money(open))); row.append(top); sp.append(row); }
@@ -362,6 +384,27 @@ $('btnOverBoard').addEventListener('click', () => { boardBackTo = 'over'; });
 $('boardBack').addEventListener('click', () => show(boardBackTo === 'over' && App.lastRun ? 'over' : 'title'));
 $('btnBoardPlay').addEventListener('click', () => show('roster'));
 $('btnPlay').addEventListener('click', () => show('roster'));
+$('btnHowto').addEventListener('click', () => show('howto'));
+$('btnHowtoPlay').addEventListener('click', () => show('roster'));
+/* [M3-Q] how to play: the controls (keyboard or touch, as this device has), the hearts multiplier, the power-ups */
+function renderHowto() {
+  $('howtoH').textContent = S.howToTitle; $('btnHowtoPlay').textContent = S.play;
+  const g = $('howtoGrid'); g.textContent = '';
+  const ico = (d) => '<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  const cards = TOUCH ? [
+    ['Race and jump', ico('<path d="M5 24 L27 14"/><path d="M9 12 l4 -5 l4 5"/>'), 'Hold the screen to race. Let go to jump: the longer the race, the bigger the jump.'],
+    ['Brake', ico('<path d="M19 8 L11 16 L19 24"/><path d="M23 8 v16"/>'), 'Hold the brake button (bottom left) to slow down. It also cancels a jump you were holding for.'],
+    ['Flips and grabs', ico('<path d="M8 18 a8 8 0 1 1 8 8"/><path d="M5 15 l3 3 l3 -3"/>'), 'In the air: hold the brake button to backflip, tap it to grab. Land with the board flat on the snow.']
+  ] : [
+    ['Race and jump', ico('<path d="M5 24 L27 14"/><path d="M9 12 l4 -5 l4 5"/>'), 'Hold <kbd>Space</kbd> (or <kbd>↑</kbd> <kbd>W</kbd>) to race. Let go to jump: the longer the race, the bigger the jump.'],
+    ['Brake', ico('<path d="M19 8 L11 16 L19 24"/><path d="M23 8 v16"/>'), 'Hold <kbd>←</kbd> to slow down. It also cancels a jump you were holding for.'],
+    ['Flips and grabs', ico('<path d="M8 18 a8 8 0 1 1 8 8"/><path d="M5 15 l3 3 l3 -3"/>'), 'In the air: <kbd>←</kbd> backflip, <kbd>→</kbd> front flip, <kbd>↓</kbd> grab. Land with the board flat on the snow.']
+  ];
+  cards.push(['Hearts multiplier', ico('<path d="M16 26 s-9 -5.5 -11 -11 C3.5 10.5 6 6.5 10 6.5 c2.6 0 4.6 1.5 6 3.4 c1.4 -1.9 3.4 -3.4 6 -3.4 c4 0 6.5 4 5 8.5 C25 20.5 16 26 16 26z"/>'), 'Tricks fill the gauge under the ×. Full: every heart is worth more, up to ×5. Keep tricking or it drains on the snow.']);
+  cards.push(['Shield and magnet', ico('<path d="M16 4 c5 1.5 9 1.5 10 2 c0 9 -3 16 -10 21 c-7 -5 -10 -12 -10 -21 c1 -0.5 5 -0.5 10 -2z"/>'), 'The shield shatters an obstacle (not a hole). The magnet pulls hearts to you.']);
+  cards.push(['Ride for a cause', ico('<path d="M4 26 L13 10 L18 18 L21 14 L28 26z"/>'), TOUCH ? 'Pause with the button top right. Your best run counts for your charity on the board.' : '<kbd>Esc</kbd> pauses, <kbd>Tab</kbd> freezes the picture. Your best run counts for your charity on the board.']);
+  for (const [h, icon, txt] of cards) { const c = el('div', 'card'); const hh = el('h3'); hh.innerHTML = icon; hh.append(h); c.append(hh); const p = el('p'); p.innerHTML = txt; c.append(p); g.append(c); } // (fixed text of this file only)
+}
 document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => show(b.dataset.back)));
 Board.onChange(() => {
   if (App.screen === 'board') renderBoard();
@@ -438,7 +481,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (App.screen === 'pause' && (e.key === 'Escape' || e.key === 'p' || e.key === 'P')) { e.preventDefault(); resume(); return; }
   if (e.key === 'Escape') {
-    const back = { roster: 'title', charity: 'roster', board: boardBackTo === 'over' && App.lastRun ? 'over' : 'title' }[App.screen];
+    const back = { roster: 'title', charity: 'roster', howto: 'title', board: boardBackTo === 'over' && App.lastRun ? 'over' : 'title' }[App.screen];
     if (back && !(e.target && e.target.tagName === 'INPUT' && e.target.value)) { e.preventDefault(); show(back); }
   }
 });
@@ -463,18 +506,19 @@ function frame() {
   const still = App.screen === 'ride' && App.frozen; if (still) dt = 0; // review freeze: nothing moves, not even the snowfall
   clock += dt;
   const frozen = Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt); // test-only: stop the simulation for matched screenshots
-  const running = !frozen && !still && App.screen !== 'pause' && !(App.screen === 'ride' && App.paused);
+  const running = !frozen && !still && App.screen !== 'pause' && !(App.screen === 'ride' && App.paused) && !(isMenu(App.screen) && DBG.menuDemo !== true && !DEMO_BEHIND[App.screen]); // [M3-Q] the demo is not run behind the still menus (but see DEMO_BEHIND)
   const lock = Number(DBG.lockstep) > 0 && run && !demo ? Math.min(16, Math.round(Number(DBG.lockstep))) : 0; // [M2-D] test-only: exactly this many fixed steps per drawn frame (game time between two frames fixed, whatever the machine's frame rate; tests/camera.js reads the camera once a frame)
   if (running && lock) { for (let i = 0; i < lock; i++) { if (Number(DBG.freezeAt) > 0 && run.t >= Number(DBG.freezeAt)) break; step(STEP); } acc = 0; } else
   if (running) { acc += dt * (Number(DBG.timeScale) > 0 ? clamp(Number(DBG.timeScale), 0.25, 8) : 1); let n = 0; while (acc >= STEP && n < 200) { if (Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt)) { acc = 0; break; } step(STEP); acc -= STEP; n++; } if (n >= 200) acc = 0; }
   shake = Math.max(0, shake - dt * 30);
-  // (round 25) behind the snow sheet (roster, charity, leaderboard: 97 % opaque) the demo is drawn 10 times a second
-  // instead of every frame; the title, the ride, pause and game over are drawn every frame
-  const sheet = App.screen === 'roster' || App.screen === 'charity' || App.screen === 'board';
-  sheetDt += dt; if (sheet && sheetDt < 0.095 && DBG.sheetFull !== true) return void (App.screen === 'roster' && drawPreview(clock));
-  render(running ? acc / STEP : 1, sheet ? sheetDt : dt, clock); sheetDt = 0;
-  if (App.screen === 'ride') { updateHud(); hudUpgrade(false); hudTone(false); if (running && !demo && !document.hidden) adaptTick(rawMs); }
-  if (App.screen === 'roster') drawPreview(clock);
+  // [M3-Q] the menus (title, how to play, rider choice, charity, leaderboard) stand on still pictures. Behind how to play and the
+  // leaderboard nothing runs; behind the title, rider choice and charity the demo runs unseen (DEMO_BEHIND), drawn 10 times
+  // a second. debug.menuDemo: true brings the old demo back on every menu
+  sheetDt += dt;
+  if (isMenu(App.screen) && DBG.menuDemo !== true && !DEMO_BEHIND[App.screen]) return; // [M3-E] how to play, leaderboard: nothing behind
+  if (isMenu(App.screen) && sheetDt < 0.095) return;
+  render(running ? acc / STEP : 1, isMenu(App.screen) ? sheetDt : dt, clock); sheetDt = 0;
+  if (App.screen === 'ride') { updateHud(); hudUpgrade(false); if (running && !demo && !document.hidden) adaptTick(rawMs); }
 }
 
 // debug/test hook (read-only view of the run)
@@ -488,7 +532,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
     t: run && run.t, demo, mode: Board.mode, entries: Board.entries.length, biome: run && run.seg.id, biomeName: run && BIOME[run.seg.id].name, mult: run && biomeMult(), biomesDone: run && run.biomesDone,
     up: R && R.up ? { kind: R.up.kind, t: R.up.t } : null, chain: run && run.chain.pts, callout: run && run.callout ? run.callout.text + ' +' + run.callout.pts : null,
     camS: cam && cam.s, zr: Backdrop.zr, blend: Backdrop.blend ? { A: Backdrop.blend.A, B: Backdrop.blend.B, f: Backdrop.blend.f, con: Backdrop.blend.con && Backdrop.blend.con.type } : null,
-    loopsBuilt: world && world.loopsBuilt, pats: world && world.patLog.slice(-60), art: Object.assign({}, Art.stats), images: Backdrop.drawnImages, litRenders: Backdrop.litRenders || 0,
+    loopsBuilt: world && world.loopsBuilt, pats: world && world.patLog.slice(-60), art: Object.assign({}, Art.stats), standIns: Backdrop.standIns, artWaits: Backdrop.artWaits, /* [M3-E] */ images: Backdrop.drawnImages, litRenders: Backdrop.litRenders || 0,
     stats: run && JSON.parse(JSON.stringify(run.stats)), flags: run && run.flags.length,
     stF: R && world ? (world.structs.filter((q) => R.x > q.x0 - 300 && R.x < q.x1 + 400).map((q) => +((R.x - q.line[0].x) / (q.xEnd - q.line[0].x)).toFixed(3))[0] ?? null) : null, stOn: !!(R && R.att && R.att.p.st), ramp: R && world ? (world.ramps.filter((q) => R.x > q.x0 - 200 && R.x < q.x1).map((q) => Math.round(R.x - q.lipX))[0] ?? null) : null, hz2: R && world ? (world.haz2.filter((q) => (q.fam === 'roll' ? q.x : q.x0 != null ? q.x1 : q.x) > R.x - 40).map((q) => ({ k: q.kind, d: Math.round((q.fam === 'roll' ? q.x : q.x0 != null ? q.x0 : q.x) - R.x), rel: !!q.rel }))[0] || null) : null
   }),
@@ -520,6 +564,19 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   },
   contrastImgs: (kind) => { const t = run ? run.t : 0; HIDE.noGlow = true; render(1, 0, t); const a = canvas.toDataURL(); HIDE.kind = kind; render(1, 0, t); const b2 = canvas.toDataURL(); HIDE.kind = null; HIDE.noGlow = false; render(1, 0, t); return [a, b2]; }, // (round 22, tests) the two renders the contrast check compares
   rollScan: (o) => rollScan(o || {}),
+  // [M3-N] (tests) the hearts multiplier: its state, and its rules driven directly (fill, a chain banked or lost, the drain on
+  // the snow for s seconds, a heart taken, the score set to see the HUD keep its layout)
+  gaugeLab: (op, a, b) => {
+    if (!run) return null; const fakeR = { grounded: true, att: null, crashed: false };
+    if (op === 'add') gaugeAdd(a);
+    else if (op === 'lose') gaugeLose();
+    else if (op === 'chain') { for (const [pts, label, cat] of a) addChain(pts, label, cat || undefined); if (b === 'lost') loseChain('Test', 0, 0); else bankChain(0, 0); }
+    else if (op === 'drain') { const n = Math.round(a * 120); for (let i = 0; i < n; i++) { run.t += STEP; gaugeStep(fakeR, STEP); } }
+    else if (op === 'heart') { for (let i = 0; i < (a || 1); i++) takeHeart({ counted: true }, 0, 0); }
+    else if (op === 'score') { run.score = a; }
+    else if (op === 'set') { run.lv = a; run.gauge = b || 0; }
+    return { lv: run.lv, gauge: +run.gauge.toFixed(3), size: gaugeSize(run.lv), fill: +gaugeFill().toFixed(4), heartPts: run.heartPts, hearts: run.hearts, lvMax: run.stats.lvMax, heartsAt: run.stats.heartsAt.slice(), need: GAUGE.need.slice(), drain: GAUGE.drain.slice(), demo, chain: run.chain.pts };
+  },
   // (round 26, tests) every rolling thing of the world as it is now, and the view's left and right edge in world px
   rolls: () => (world ? { roll: { view: ROLL.view, behind: ROLL.behind }, view: [cam.x - W / 2 / cam.s, cam.x + W / 2 / cam.s], rx: R ? R.x : 0, zoom: cam.s / baseScale(), list: world.haz2.filter((o) => o.fam === 'roll').map((o) => ({ k: o.kind, x: o.x, x0: o.x0, meet: o.meet, r: o.r, D: o.D, share: o.k, rel: !!o.rel, passed: !!o.passed, gone: !!o.gone, smashed: !!o.smashed, vx: o.vx || 0, rot: o.rot || 0 })) } : null),
   giantTrial: (p) => giantTrial(p || {}),
@@ -717,7 +774,8 @@ function start(data) {
   Backdrop.init();
   renderHelp();
   resize();
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => resize()).observe(canvas); else window.addEventListener('resize', resize);
+  const onResize = () => { resize(); if (App.screen === 'ride' || App.screen === 'pause') measureHud(); }; // [M3-Q] the HUD boxes follow the size
+  if (typeof ResizeObserver === 'function') new ResizeObserver(onResize).observe(canvas); else window.addEventListener('resize', onResize);
   resetWorld(currentRider().look, true);
   Board.init();
   const target = ['title', 'roster', 'charity', 'board'].includes(data.screen) ? data.screen : 'title';
@@ -986,5 +1044,5 @@ function layoutAudit(seed, toX, biome) {
   for (const it of w.items) { const g = w.ry(it.x); if (!w.gapAt(it.x) && it.y > g - 20) add('item in the snow', it.x, it.kind); if (w.obs.some((o) => Math.abs(o.x - it.x) < o.w * 0.5 + 20 && it.y > w.ry(o.x) - o.h - 20)) add('item inside a hazard', it.x, it.kind); const fp = w.paths.find((q) => FURNITURE.has(q.kind) && it.x > q.bx0 - 20 && it.x < q.bx1 + 20 && it.y > q.yAtX(clamp(it.x, q.bx0, q.bx1)) - 10 && it.y < g); if (fp) add('item inside furniture', it.x, fp.kind); }
   return { n: { decor: standing.length, obs: w.obs.length, paths: w.paths.length, hearts: w.hearts.length, items: w.items.length, cons: w.cons.length, structs: w.structs.length, haz2: w.haz2.length }, bad };
 }
-// (round 24) the canvas popups and callouts use Jost: ask for it early so the first popup does not draw in the fallback
-try { if (document.fonts && document.fonts.load) { document.fonts.load("500 20px Jost"); document.fonts.load("400 20px Jost"); } } catch (e) { /* fall back cleanly */ }
+// (round 24) the canvas popups and callouts: ask for their font early so the first popup does not draw in the fallback ([M3-Q] Rubik)
+try { if (document.fonts && document.fonts.load) { document.fonts.load("700 20px Rubik"); document.fonts.load("500 20px Rubik"); } } catch (e) { /* fall back cleanly */ }

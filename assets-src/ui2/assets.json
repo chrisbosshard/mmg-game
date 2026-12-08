@@ -1,0 +1,437 @@
+[
+  {
+    "file": "01-UI/title-plaque-rider.svg",
+    "width": 640,
+    "height": 106,
+    "role": "Schneeplakette für Choose your rider"
+  },
+  {
+    "file": "01-UI/title-plaque-charity.svg",
+    "width": 580,
+    "height": 103,
+    "role": "Schneeplakette für Ride for a cause"
+  },
+  {
+    "file": "01-UI/rider-nameplate.svg",
+    "width": 440,
+    "height": 82,
+    "role": "Kompaktes Namensschild unter dem Rider"
+  },
+  {
+    "file": "01-UI/hud-score-plaque.svg",
+    "width": 330,
+    "height": 84,
+    "role": "Score-Plakette ohne Text"
+  },
+  {
+    "file": "01-UI/hud-best-plaque.svg",
+    "width": 355,
+    "height": 84,
+    "role": "Bestwert-Plakette ohne Text"
+  },
+  {
+    "file": "01-UI/button-continue.svg",
+    "width": 480,
+    "height": 126,
+    "role": "Primärbutton Continue ohne Text und Pfeil"
+  },
+  {
+    "file": "01-UI/button-start.svg",
+    "width": 430,
+    "height": 118,
+    "role": "Primärbutton Start Riding ohne Text und Pfeil"
+  },
+  {
+    "file": "01-UI/hud-multiplier-plaque.svg",
+    "width": 134,
+    "height": 96,
+    "role": "Korallfarbene Schneeplakette für den Multiplikator"
+  },
+  {
+    "file": "01-UI/portrait-frame.svg",
+    "width": 118,
+    "height": 140,
+    "role": "Offener Portrait-Rahmen, Standard"
+  },
+  {
+    "file": "01-UI/portrait-frame-active.svg",
+    "width": 118,
+    "height": 140,
+    "role": "Offener Portrait-Rahmen, aktive Auswahl"
+  },
+  {
+    "file": "01-UI/portrait-tray.svg",
+    "width": 1536,
+    "height": 246,
+    "role": "Blaugrüne Unterlage für zwei Reihen Porträts"
+  },
+  {
+    "file": "01-UI/portrait-placeholder.svg",
+    "width": 118,
+    "height": 140,
+    "role": "Neutrales Ersatzporträt"
+  },
+  {
+    "file": "01-UI/charity-card.svg",
+    "width": 326,
+    "height": 247,
+    "role": "Leere Charity-Karte, Standard"
+  },
+  {
+    "file": "01-UI/charity-card-active.svg",
+    "width": 326,
+    "height": 247,
+    "role": "Leere Charity-Karte, aktive Auswahl"
+  },
+  {
+    "file": "01-UI/icon-mountain.svg",
+    "width": 164,
+    "height": 112,
+    "role": "Bergsymbol für Charity und Region"
+  },
+  {
+    "file": "01-UI/icon-leaves.svg",
+    "width": 144,
+    "height": 126,
+    "role": "Blattsymbol für Charity B"
+  },
+  {
+    "file": "01-UI/icon-heart.svg",
+    "width": 142,
+    "height": 122,
+    "role": "Herzsymbol für Charity C"
+  },
+  {
+    "file": "01-UI/leaderboard-input.svg",
+    "width": 445,
+    "height": 66,
+    "role": "Eingabefeld für den Ranglistennamen"
+  },
+  {
+    "file": "01-UI/region-selector.svg",
+    "width": 278,
+    "height": 66,
+    "role": "Regionsfeld für Kartenicon und Pfeile"
+  },
+  {
+    "file": "01-UI/footer-plum.svg",
+    "width": 1536,
+    "height": 188,
+    "role": "Pflaumenfarbene Fussleiste mit Schneekante"
+  },
+  {
+    "file": "01-UI/footer-separator.svg",
+    "width": 10,
+    "height": 80,
+    "role": "Trenner für die Fussleiste"
+  },
+  {
+    "file": "01-UI/icon-continue.svg",
+    "width": 40,
+    "height": 42,
+    "role": "Pfeil für Continue und Start"
+  },
+  {
+    "file": "01-UI/icon-chevron-up.svg",
+    "width": 32,
+    "height": 25,
+    "role": "Oberer Auswahlpfeil"
+  },
+  {
+    "file": "01-UI/icon-chevron-down.svg",
+    "width": 32,
+    "height": 25,
+    "role": "Unterer Auswahlpfeil"
+  },
+  {
+    "file": "01-UI/hud-pause-button.svg",
+    "width": 82,
+    "height": 82,
+    "role": "Pause-Button ohne Icon"
+  },
+  {
+    "file": "01-UI/icon-pause.svg",
+    "width": 40,
+    "height": 40,
+    "role": "Pause-Symbol"
+  },
+  {
+    "file": "01-UI/viewport-frame.svg",
+    "width": 1600,
+    "height": 900,
+    "role": "Dünner schwarzer Szenenrahmen mit transparentem Innenraum"
+  },
+  {
+    "file": "01-UI/effect-snow-spray.svg",
+    "width": 148,
+    "height": 72,
+    "role": "Transparentes Schneespray hinter dem Snowboard"
+  },
+  {
+    "file": "01-UI/snowboard-side.svg",
+    "width": 326,
+    "height": 65,
+    "role": "Snowboard als separate Seitenansicht"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/sky-apricot.svg",
+    "width": 1600,
+    "height": 900,
+    "role": "Apricotfarbener Himmel"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/sun-disc.svg",
+    "width": 172,
+    "height": 172,
+    "role": "Sonnenscheibe"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/cloud-bands.svg",
+    "width": 1600,
+    "height": 300,
+    "role": "Dünne Wolkenstreifen"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/mountain-range.svg",
+    "width": 1600,
+    "height": 540,
+    "role": "Facettierte Bergkette im Hintergrund"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/distant-hills.svg",
+    "width": 1600,
+    "height": 650,
+    "role": "Drei gestaffelte blaugrüne Hügel"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/lake-reflection.svg",
+    "width": 1600,
+    "height": 350,
+    "role": "See mit apricotfarbenen Reflexen"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/lakeside-village.svg",
+    "width": 390,
+    "height": 242,
+    "role": "Dorf mit Glockenturm und Ufervegetation"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/fir-snow.svg",
+    "width": 220,
+    "height": 444,
+    "role": "Schneebedeckte Fichte, transparent"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/fir-snow-mirrored.svg",
+    "width": 220,
+    "height": 444,
+    "role": "Gespiegelte schneebedeckte Fichte"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/snow-rocks.svg",
+    "width": 398,
+    "height": 156,
+    "role": "Felsgruppe mit Schneekappe"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/foreground-leaves.svg",
+    "width": 232,
+    "height": 204,
+    "role": "Dunkelteale Blätter für die untere Szenenkante"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/menu-snowfield.svg",
+    "width": 1600,
+    "height": 450,
+    "role": "Weites Schneefeld für Auswahlmenüs"
+  },
+  {
+    "file": "02-Szenen/SVG-Ebenen/gameplay-snow-slope.svg",
+    "width": 1600,
+    "height": 455,
+    "role": "Durchgehende Schneepiste von links oben nach rechts unten"
+  },
+  {
+    "file": "02-Szenen/scene-rider-vector.svg",
+    "width": 1600,
+    "height": 900,
+    "role": "Vektorszenenbild Rider-Auswahl"
+  },
+  {
+    "file": "02-Szenen/scene-charity-vector.svg",
+    "width": 1600,
+    "height": 900,
+    "role": "Vektorszenenbild Charity-Start"
+  },
+  {
+    "file": "02-Szenen/scene-gameplay-vector.svg",
+    "width": 1600,
+    "height": 900,
+    "role": "Vektorszenenbild Fahrt am See"
+  },
+  {
+    "file": "03-Riders/Portraets/01-ali-mahmoodian.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Ali Mahmoodian"
+  },
+  {
+    "file": "03-Riders/Portraets/02-thomas-baumgartner.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Thomas Baumgartner"
+  },
+  {
+    "file": "03-Riders/Portraets/03-pascal-banninger.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Pascal Bänninger"
+  },
+  {
+    "file": "03-Riders/Portraets/04-richard-bleuler.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Richard Bleuler"
+  },
+  {
+    "file": "03-Riders/Portraets/05-christian-bosshard.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Christian Bosshard"
+  },
+  {
+    "file": "03-Riders/Portraets/06-christoph-buck.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Christoph Buck"
+  },
+  {
+    "file": "03-Riders/Portraets/07-loris-hutterli.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Loris Hutterli"
+  },
+  {
+    "file": "03-Riders/Portraets/08-gerhard-behr.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Gerhard Behr"
+  },
+  {
+    "file": "03-Riders/Portraets/09-silvan-kuhne.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Silvan Kühne"
+  },
+  {
+    "file": "03-Riders/Portraets/10-rachel-lim.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Rachel Lim"
+  },
+  {
+    "file": "03-Riders/Portraets/11-igor-dakic.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Igor Dakic"
+  },
+  {
+    "file": "03-Riders/Portraets/12-felix-nauerz.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Felix Nauerz"
+  },
+  {
+    "file": "03-Riders/Portraets/13-fabio-rozzi.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Fabio Rozzi"
+  },
+  {
+    "file": "03-Riders/Portraets/14-moyra-werder.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Moyra Werder"
+  },
+  {
+    "file": "03-Riders/Portraets/15-andri-lang.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Andri Lang"
+  },
+  {
+    "file": "03-Riders/Portraets/16-jana-campo.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Jana Campo"
+  },
+  {
+    "file": "03-Riders/Portraets/17-kelly-carlson.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Kelly Carlson"
+  },
+  {
+    "file": "03-Riders/Portraets/18-benjamin-halfar.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Benjamin Halfar"
+  },
+  {
+    "file": "03-Riders/Portraets/19-sophia-strebel.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Sophia Strebel"
+  },
+  {
+    "file": "03-Riders/Portraets/20-jeremias-senn.png",
+    "width": 199,
+    "height": 199,
+    "role": "Rider-Porträt",
+    "name": "Jeremias Senn"
+  },
+  {
+    "file": "03-Riders/felix-nauerz-snowboarder.png",
+    "width": 357,
+    "height": 376,
+    "role": "Freigestellte Rider-Figur mit Snowboard",
+    "name": "Felix Nauerz"
+  },
+  {
+    "file": "02-Szenen/PNG-Illustrationen/scene-rider-illustrated.png",
+    "width": 1536,
+    "height": 1024,
+    "role": "Illustrierter Hintergrund ohne UI"
+  },
+  {
+    "file": "02-Szenen/PNG-Illustrationen/scene-charity-illustrated.png",
+    "width": 1536,
+    "height": 1024,
+    "role": "Illustrierter Hintergrund ohne UI"
+  },
+  {
+    "file": "02-Szenen/PNG-Illustrationen/scene-gameplay-illustrated.png",
+    "width": 1536,
+    "height": 1024,
+    "role": "Illustrierter Hintergrund ohne UI"
+  }
+]

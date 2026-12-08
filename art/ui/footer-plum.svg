@@ -1,0 +1,11 @@
+<svg width="1536" height="188" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1536 188">
+  <title>Pflaumenfarbene Fussleiste mit Schneekante</title>
+  <defs><linearGradient id="snow" x2="0" y2="1" gradientUnits="objectBoundingBox">
+  <stop stop-color="#fffaf0"/><stop offset="0.51" stop-color="#f8eee0"/><stop offset="1" stop-color="#d4d5d3"/>
+</linearGradient>
+<linearGradient id="plum" x2="0" y2="1" gradientUnits="objectBoundingBox">
+  <stop stop-color="#694655"/><stop offset="1" stop-color="#4c303f"/>
+</linearGradient>
+  </defs>
+<path d="M0 20C62 8 100 18 152 12C243 5 290 17 379 15C464 13 527 5 603 14C663 22 735 15 797 12C862 8 958 13 1021 16C1079 20 1137 12 1196 12C1279 11 1336 7 1404 11C1451 12 1495 16 1536 10V188H0Z" fill="url(#plum)" /><path d="M0 15C62 3 100 12 152 6C243 1 290 11 379 9C464 7 527 1 603 8C663 16 735 9 797 6C862 2 958 7 1021 10C1079 13 1137 6 1196 6C1279 5 1336 3 1404 5C1451 6 1495 10 1536 4V15C1496 21 1451 18 1404 17C1336 13 1279 17 1196 18C1137 17 1079 25 1021 22C958 19 862 14 797 18C735 21 663 29 603 20C527 11 464 19 379 21C290 23 243 11 152 18C100 24 62 14 0 26Z" fill="url(#snow)" />
+</svg>

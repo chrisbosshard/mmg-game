@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 118 140">
+  <title>Offener Portrait-Rahmen, aktive Auswahl</title>
+  <defs><linearGradient id="snow" x2="0" y2="1" gradientUnits="objectBoundingBox">
+  <stop stop-color="#fffaf0"/><stop offset="0.51" stop-color="#f8eee0"/><stop offset="1" stop-color="#d4d5d3"/>
+</linearGradient>
+  </defs>
+<path d="M13 22C13 13 22 9 35 8C48 7 51 10 65 8C83 6 97 9 103 16C109 23 108 34 108 42V107C108 120 102 127 91 128C74 131 64 127 48 129C31 131 16 130 11 122C7 117 8 107 8 98V43C8 34 8 27 13 22ZM18 35Q18 24 29 23H89Q99 23 99 35V109Q99 120 89 120H28Q18 120 18 109Z" fill="#263752" fill-rule="evenodd" transform="translate(0 5)" opacity=".23"/>
+<path d="M13 22C13 13 22 9 35 8C48 7 51 10 65 8C83 6 97 9 103 16C109 23 108 34 108 42V107C108 120 102 127 91 128C74 131 64 127 48 129C31 131 16 130 11 122C7 117 8 107 8 98V43C8 34 8 27 13 22ZM18 35Q18 24 29 23H89Q99 23 99 35V109Q99 120 89 120H28Q18 120 18 109Z" fill="#e88a61" fill-rule="evenodd"/>
+<path d="M13 22C13 13 22 9 35 8C48 7 51 10 65 8C83 6 97 9 103 16C109 23 108 34 108 42V107C108 120 102 127 91 128C74 131 64 127 48 129C31 131 16 130 11 122C7 117 8 107 8 98V43C8 34 8 27 13 22Z" fill="none" stroke="#ffbd86" stroke-width="3.4"/>
+<path d="M18 35Q18 24 29 23H89Q99 23 99 35V109Q99 120 89 120H28Q18 120 18 109Z" fill="none" stroke="#db744d" stroke-width="1.6"/>
+<path d="M10 30C8 22 10 17 15 13C22 7 31 7 41 7C54 6 61 10 71 7C84 5 99 8 105 14C111 21 111 31 105 30C100 29 95 25 89 25C80 23 77 28 68 26C60 24 54 22 47 24C39 26 32 24 26 26C19 28 13 35 10 30Z" fill="url(#snow)" />
+</svg>

@@ -110,10 +110,34 @@ const Art = {
   track: null, // while a world drawing is recorded (wlDraw): the sources it asks about
   recent: [], // the scenes asked for last (the current one and the next): the backdrop scales their strips ahead of time
   // hazard drawings of every biome are small sheets: fetched at boot, so their widths (hitboxes) are known when a world is built
-  preloadProps() { BIOME_DEFS.forEach((b) => { for (const k in b.props) [].concat(b.props[k]).forEach((x) => this.load(x)); }); },
+  // [M3-E] (after the start scene's art: see prime)
+  preloadProps() { if (this.held(() => this.preloadProps())) return; BIOME_DEFS.forEach((b) => { for (const k in b.props) [].concat(b.props[k]).forEach((x) => this.load(x)); }); },
+  /* [M3-E] the start scene first: prime(id) asks for that scene's files (layers, foreground, hazard drawings) at once; every
+     other request (the next scene, the other scenes' hazard drawings) waits until each of them has loaded or failed, then
+     goes out in the order it was made. A later prime (the start region changed on the menu) takes over at once. A file that
+     never answers holds the rest for at most GATE_MS. Each file is asked for once (sheets of groups included: see sheet). */
+  primary: null, gateSrcs: null, waiting: [], gateT: 0,
+  prime(id) {
+    if (!BIOME[id] || this.primary === id) return; this.primary = id; const b = BIOME[id]; const srcs = new Set();
+    b.layers.forEach((L) => L.srcs.forEach((x) => x && srcs.add(x))); b.foreground.forEach((L) => L.srcs.forEach((x) => x && srcs.add(x))); for (const k in b.props) [].concat(b.props[k]).forEach((x) => x && srcs.add(x));
+    this.gateSrcs = srcs; this.stats.primed = id; this.doRequest(id);
+    clearTimeout(this.gateT); this.gateT = setTimeout(() => this.open(true), Art.GATE_MS); this.check();
+  },
+  held(fn) { if (!this.gateSrcs) return false; this.waiting.push(fn); return true; },
+  check() { if (!this.gateSrcs) return; for (const x of this.gateSrcs) { const r = this.imgs.get(x); if (!r || !(r.ok || r.failed)) return; } this.open(false); },
+  open(timedOut) {
+    if (!this.gateSrcs) return; this.gateSrcs = null; clearTimeout(this.gateT); if (timedOut) this.stats.gateTimeout = true; this.stats.gateOpenAt = Math.round(performance.now());
+    const q = this.waiting; this.waiting = []; for (const fn of q) fn();
+  },
+  sheets: new Map(), // [M3-E] an SVG sheet's text, fetched once for all of its groups
+  sheet(url) { let p = this.sheets.get(url); if (!p) { p = fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }); this.sheets.set(url, p); } return p; },
   imgs: new Map(), // src -> { img, ok, failed, scaled: Map(key -> canvas), pending: Set, warm, blob (bitmaps: the fetched file), want, grid, v (counts its changes) }
   stats: { requested: 0, loaded: 0, failed: 0, scaled: 0, drawn: 0 },
   requestBiome(id) {
+    if (id !== this.primary && this.held(() => this.requestBiome(id))) return; // [M3-E] after the start scene's files
+    this.doRequest(id);
+  },
+  doRequest(id) {
     const b = BIOME[id]; if (!b) return;
     this.recent = this.recent.filter((q) => q !== id); this.recent.push(id); if (this.recent.length > 2) this.recent.shift();
     b.layers.forEach((L) => { L.srcs.forEach((x) => this.load(x, false, { warm: !!(L.reflect || L.glow), open: L.mode === 'once' })); });
@@ -126,8 +150,8 @@ const Art = {
     const rec = { img: new Image(), ok: false, failed: false, scaled: new Map(), pending: new Set(), warm: null, svg: /\.svg(#|$)/i.test(src), want: Object.assign({}, want), v: 0, blob: null, grid: null };
     this.imgs.set(src, rec); this.stats.requested++;
     rec.img.decoding = 'async';
-    const fail = () => { if (!rec.failed) { rec.failed = true; this.stats.failed++; rec.v++; } };
-    const ready = () => { rec.ok = true; this.stats.loaded++; rec.v++; };
+    const fail = () => { if (!rec.failed) { rec.failed = true; this.stats.failed++; rec.v++; } this.check(); };
+    const ready = () => { rec.ok = true; this.stats.loaded++; rec.v++; this.check(); };
     const prep = () => {
       let p;
       try { p = this.bmp ? Promise.all([rec.want.grid ? this.mkGrid(rec) : null, rec.want.warm ? this.mkWarm(rec) : null]) : typeof rec.img.decode === 'function' ? rec.img.decode() : Promise.resolve(); } catch (e) { p = Promise.resolve(); }
@@ -149,7 +173,7 @@ const Art = {
     const hash = src.indexOf('#'); const canFetch = typeof fetch === 'function' && typeof URL.createObjectURL === 'function';
     if (hash > 0) { // one group of an SVG sheet, cropped to its outline
       if (!canFetch) { fail(); return; }
-      fetch(src.slice(0, hash)).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })
+      this.sheet(src.slice(0, hash))
         .then((t) => { const g = svgGroup(t, src.slice(hash + 1)); if (!g) throw new Error('no group'); rec.aspect = g.aspect; rec.vb = g.vb; rec.v++; rec.img.src = URL.createObjectURL(new Blob([g.svg], { type: 'image/svg+xml' })); })
         .catch(fail);
     } else if (rec.svg && canFetch && (smooth || this.bmp)) { // (round 26: every vector is fetched as text, to see whether it has a size of its own)
@@ -247,4 +271,5 @@ const Art = {
   failed(src) { if (this.track && src) this.track.add(src); const rec = src ? this.imgs.get(src) : null; return !!(rec && rec.failed); }
 };
 
+Art.GATE_MS = 10000;
 if (typeof window !== 'undefined') { Art.selfCheck(); setTimeout(() => Art.preloadProps(), 0); }

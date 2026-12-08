@@ -12,6 +12,9 @@ const App = {
 // the start scene chosen on the menu (config chooseStartBiome); '' = the normal opening
 const START_PICK = CFG.chooseStartBiome !== false;
 if (START_PICK) { const sb = lsGet('mmgride.start') || ''; if (BIOME[sb]) App.startBiome = sb; }
+// [M3-E] the scene the ride will start in: its art is asked for first, before anything of another scene (Art.prime)
+const startScene = () => (BIOME[DBG.startBiome] ? DBG.startBiome : START_PICK && BIOME[App.startBiome] ? App.startBiome : BIOME_ORDER[0]);
+Art.prime(startScene());
 (function restoreLast() {
   try { const o = JSON.parse(lsGet('mmgride.last') || 'null'); if (o) { const i = ROSTER.findIndex((r) => r.id === o.rider); if (i >= 0) App.riderIdx = i; if (CHARITY_BY_ID[o.charity]) App.charityId = o.charity; } } catch (e) { /* ignore */ }
 })();
@@ -46,7 +49,8 @@ function newRider(x, y, look) {
 }
 function resetWorld(look, isDemo) {
   const menuPick = !isDemo && !BIOME[DBG.startBiome] && START_PICK && BIOME[App.startBiome];
-  const first = !isDemo && BIOME[DBG.startBiome] ? DBG.startBiome : menuPick ? App.startBiome : BIOME_ORDER[0];
+  const demoFirst = startScene(); // [M3-E] the menus' (unseen) demo world is the scene the ride will start in, so its art is the art asked for first
+  const first = isDemo ? demoFirst : BIOME[DBG.startBiome] ? DBG.startBiome : menuPick ? App.startBiome : BIOME_ORDER[0];
   world = new World(!isDemo && Number(DBG.seed) > 0 ? Number(DBG.seed) | 0 : (Math.random() * 1e9) | 0, 0, first, !!menuPick);
   world.gen(6500);
   R = newRider(0, world.ground(0), look);
@@ -58,13 +62,15 @@ function resetWorld(look, isDemo) {
   run = {
     t: 0, startX: 0, maxX: 0, hearts: 0, heartPts: 0, tricks: 0, distPts: 0, lastM: 0, flipsTotal: 0, score: 0, metres: 0,
     recordBest: 0, recordName: '', celebrated: false, pbShown: false, myBest: 0, over: false,
-    seg: world.segAt(0), biomesDone: 0, chain: { pts: 0, n: 0, items: [] }, chainShowT: 0, callout: null,
+    seg: world.segAt(0), biomesDone: 0, chain: { pts: 0, n: 0, items: [], g: 0, cats: new Set() }, chainShowT: 0, callout: null,
+    lv: 1, gauge: 0, gaugeT: 0, // [M3-N] the hearts multiplier and its gauge
     flags: [], lastControlT: 0,
     stats: { biomes: [first], biomeT: { [first]: 0 }, connectors: [], loops: 0, banks: 0, banked: 0, chainsLost: 0, flagsPassed: 0, nearMisses: 0,
       flips: 0, grabs: 0, grabFlips: 0, grinds: 0, grindKinds: {}, iceBreaks: 0, iceRuns: 0, steamLifts: 0, kickers: 0, cliffDrops: 0, gapsCleared: {}, smashes: 0,
       upgrades: {}, effects: { magnet: 0, shield: 0 },
       unfair: [], boosts: 0, hazardsMet: 0, hazardsPassed: 0, bigAirs: 0, bestAir: 0, firstLoopT: null,
-      hops: {}, hopsBest: {}, geysers: 0, geyserRise: 0, springRise: 0, geyserChain: 0, structs: {}, ropeSprings: 0, chalSeen: {} }
+      hops: {}, hopsBest: {}, geysers: 0, geyserRise: 0, springRise: 0, geyserChain: 0, structs: {}, ropeSprings: 0, chalSeen: {},
+      lvT: [0, 0, 0, 0, 0], lvMax: 1, heartsAt: [0, 0, 0, 0, 0] } // [M3-N] time and hearts per multiplier level
   };
   Ctl.down = false; Ctl.holdT = 0; Ctl.origin = null; Ctl.rot = 0; Pilot.rot = 0; Pilot.grab = false; Pilot.brake = false; Ctl.cancel = false; Ctl.brakeWas = false;
   Pilot.down = false; Pilot.plan = null; Pilot.tapLeft = 0; Pilot.holdUntil = null; Pilot.target = null;
@@ -76,22 +82,56 @@ const multText = (m) => '×' + (Math.round(m * 100) / 100);
 const upKind = () => (R && R.up ? R.up.kind : null);
 
 /* ---------------- combo chain ---------------- */
-function addChain(pts, label) {
+// [M3-N] addChain(pts, label, cat): cat names the kind of trick (one string or a list) for the hearts multiplier's gauge;
+// items without one (Clean, Gap, Close call, Cliff drop, Thin ice, Smash, Deflect, Heart arc) score but never fill the gauge
+function addChain(pts, label, cat) {
   if (demo || pts <= 0) return;
   const c = run.chain; c.pts += pts; c.n++; c.items.push(label); run.chainShowT = 0;
+  if (cat) { c.g += pts; if (typeof cat === 'string') c.cats.add(cat); else for (const k of cat) c.cats.add(k); }
   Sound.chain(c.n);
 }
+function clearChain(c) { c.pts = 0; c.n = 0; c.items.length = 0; c.g = 0; c.cats.clear(); }
 function bankChain(x, y) {
-  const c = run.chain; if (demo || c.pts <= 0) { c.pts = 0; c.n = 0; c.items.length = 0; return; }
+  const c = run.chain; if (demo || c.pts <= 0) { clearChain(c); return; }
   const m = biomeMult(); const got = Math.round(c.pts * m);
   run.tricks += got; run.stats.banks++; run.stats.banked += got;
   popup('+' + fmt(got) + (m > 1 ? '  (' + c.pts + ' ' + multText(m) + ')' : ''), x + 30, y + 46, '#ffcf5a', 1.0);
-  c.pts = 0; c.n = 0; c.items.length = 0;
+  if (c.g > 0) gaugeAdd(c.g * (1 + GAUGE.vary * (Math.min(GAUGE.varyMax, c.cats.size) - 1))); // [M3-N] the chain's trick points before the scene multiplier, more for more different tricks
+  clearChain(c);
 }
 function loseChain(reason, x, y) {
-  const c = run.chain; if (c.pts > 0 && !demo) { run.stats.chainsLost++; popup(reason + ': chain lost', x, y - 96, '#ff9fb5'); }
-  c.pts = 0; c.n = 0; c.items.length = 0;
+  const c = run.chain; if (c.pts > 0 && !demo) { run.stats.chainsLost++; popup(reason + ': chain lost', x, y - 96, '#ff9fb5'); if (c.g > 0) gaugeLose(); }
+  clearChain(c);
 }
+/* [M3-N] the hearts multiplier: levels x1..x5; a heart is worth SCORE.heart x the level when it is taken. The gauge of the
+   level fills with the trick points of every chain landed clean (before the scene multiplier; a chain of different tricks
+   fills more); full = the next level, each level needs more. On the snow with nothing going on it drains (faster at higher
+   levels); empty = one level down, the gauge restarting part-filled (never straight to x1). A lost chain costs gauge, not
+   a level. A plain jump fills nothing (Clean and Gap are not tricks). The scene multiplier for tricks is unchanged. */
+// need: gauge points from x1 to x2, x2 to x3, ...; drain: points per second on the snow at x1..x5 (tuned with the bots, see the
+// balance tables of round 27: a newcomer stays near x1, a rider with a trick every few seconds holds x2-x3, only the
+// trickster autopilot reaches x5, for a small share of the time). config heartsGauge overrides (tests and tuning only)
+const GAUGE = Object.assign({ max: 5, need: [120, 200, 300, 420], drain: [4, 18, 35, 55, 80], vary: 0.35, varyMax: 4, dropFill: 0.5, lose: 0.25, idle: 0.6 }, (CFG.heartsGauge && typeof CFG.heartsGauge === 'object') ? CFG.heartsGauge : {});
+const gaugeSize = (lv) => GAUGE.need[Math.min(lv, GAUGE.max - 1) - 1];
+function gaugeAdd(p) {
+  if (demo || !run || !(p > 0)) return; const st = run.stats; st.gaugeIn = (st.gaugeIn || 0) + p;
+  run.gauge += p; run.gaugeT = run.t; let up = false;
+  while (run.lv < GAUGE.max && run.gauge >= gaugeSize(run.lv)) { run.gauge -= gaugeSize(run.lv); run.lv++; up = true; }
+  if (run.lv >= GAUGE.max) run.gauge = Math.min(run.gauge, gaugeSize(run.lv));
+  if (run.lv > st.lvMax) st.lvMax = run.lv;
+  if (up) { st.lvUps = (st.lvUps || 0) + 1; hudLevelUp(run.lv); }
+  gaugeHintOnce();
+}
+function gaugeLose() { if (!run) return; run.gauge = Math.max(0, run.gauge - gaugeSize(run.lv) * GAUGE.lose); }
+// the drain: only on the snow (not in the air, on a rail or in the loop) and after a short grace since the last fill
+function gaugeStep(r, dt) {
+  run.stats.lvT[run.lv - 1] += dt;
+  if (!r.grounded || r.att || r.crashed || run.t - (run.gaugeT || 0) < GAUGE.idle) return;
+  if (run.gauge <= 0 && run.lv === 1) return;
+  run.gauge -= GAUGE.drain[run.lv - 1] * dt;
+  if (run.gauge < 0) { if (run.lv > 1) { run.lv--; run.gauge = gaugeSize(run.lv) * GAUGE.dropFill; run.stats.lvDowns = (run.stats.lvDowns || 0) + 1; } else run.gauge = 0; }
+}
+const gaugeFill = () => (run ? clamp(run.gauge / gaugeSize(run.lv), 0, 1) : 0);
 // a trick callout near the rider: "Grab + Backflip ×2 +180"
 function callout(text, pts) {
   if (demo) return;
@@ -173,8 +213,8 @@ function jump(r, jv) {
   r.vx = sp * Math.cos(th) + ux * jv * 0.6; r.vy = Math.max(-world.vyCap(r.x), sp * Math.sin(th) + uy * jv); // (round 20: the huge ramp's lip throws higher)
   r.preS = sp; r.lipTh = null; r.grounded = false; r.att = null; r.buffer = 0; r.coyote = 0; r.airT = 0; r.rot = 0; r.rotF = 0; r.y -= 1; r.y0 = r.y; r.yTop = r.y; r.jumped = true;
   r.squash = -0.18; r.squashV = 0; if (!demo) Sound.jump();
-  if (pad && run) { run.stats.padJumps = (run.stats.padJumps || 0) + 1; const nm = pad.theme === 'crystal' ? 'Crystal spring' : 'Sandstone spring'; addChain(SCORE.pad, nm); callout(nm, SCORE.pad); }
-  if (spring && run) { const hv = sprHard ? 2 : 1; r.springAir = true; run.stats.ropeSprings++; addChain(SCORE.spring * hv, hv > 1 ? 'Pro rope spring' : 'Rope spring'); callout(hv > 1 ? 'Pro rope spring' : 'Rope spring', SCORE.spring * hv); }
+  if (pad && run) { run.stats.padJumps = (run.stats.padJumps || 0) + 1; const nm = pad.theme === 'crystal' ? 'Crystal spring' : 'Sandstone spring'; addChain(SCORE.pad, nm, 'spring'); callout(nm, SCORE.pad); }
+  if (spring && run) { const hv = sprHard ? 2 : 1; r.springAir = true; run.stats.ropeSprings++; addChain(SCORE.spring * hv, hv > 1 ? 'Pro rope spring' : 'Rope spring', 'spring'); callout(hv > 1 ? 'Pro rope spring' : 'Rope spring', SCORE.spring * hv); }
   for (let i = 0; i < 6 + jv / 100; i++) spawn(r.x, r.y, (Math.random() - 0.5) * 160, -Math.random() * 120, 0.5, 2 + Math.random() * 2, 'snow');
 }
 
@@ -199,6 +239,7 @@ function step(dt) {
   else airStep(r, dt, Ctl.down);
 
   if (!r.crashed) hazards(r, w, dt);
+  if (!demo) gaugeStep(r, dt); // [M3-N]
   collect(r, w); gatesStep(r, w); offSlope(r, w, dt);
   if (r.x > run.maxX) run.maxX = r.x;
   // biome tracking
@@ -342,7 +383,7 @@ function landingTricks(r, diff) {
     names.unshift('Big air ' + r.airT.toFixed(1) + ' s' + (ht >= 140 ? ' \u2191' + Math.round(ht / 70 * 10) / 10 + '\u00d7' : ''));
     run.stats.bigAirs++; run.stats.bestAir = Math.max(run.stats.bestAir, Math.round(r.airT * 10) / 10);
   }
-  if (pts > 0) { addChain(pts, names.join(' + ')); callout(names.join(' + '), pts); }
+  if (pts > 0) { const cats = []; if (grabs > 0) cats.push('grab'); if (back > 0) cats.push('backflip'); if (front > 0) cats.push('frontflip'); if (r.airT >= 1.0) cats.push('air'); addChain(pts, names.join(' + '), cats); callout(names.join(' + '), pts); } // [M3-N] the kinds for the gauge
   if (Math.abs(diff) < PHYS.perfectTol && r.airT > 0.45) addChain(SCORE.perfect, 'Clean');
   r.airGrabs = 0;
   return flips;
@@ -355,7 +396,7 @@ function land(r, gy) {
   r.overGap = null;
   if (r.geyser) { r.geyser = false; run.stats.geyserRise = Math.max(run.stats.geyserRise, Math.round(r.y0 - r.yTop)); }
   rampLanding(r); // (round 19) the Alps huge ramp: landing past its line
-  if (r.skiFrom) { const st = r.skiFrom; r.skiFrom = null; if (r.x >= st.k) { const b = SCORE.struct * (st.hard ? 2 : 1); const nm = (st.hard ? 'Pro ski jump' : 'Ski jump') + ' past K ' + Math.round((r.x - st.line[st.line.length - 1].x) / PX_PER_M) + ' m'; run.stats.structs.skiJump = (run.stats.structs.skiJump || 0) + 1; addChain(b, nm); callout(nm, b); } }
+  if (r.skiFrom) { const st = r.skiFrom; r.skiFrom = null; if (r.x >= st.k) { const b = SCORE.struct * (st.hard ? 2 : 1); const nm = (st.hard ? 'Pro ski jump' : 'Ski jump') + ' past K ' + Math.round((r.x - st.line[st.line.length - 1].x) / PX_PER_M) + ' m'; run.stats.structs.skiJump = (run.stats.structs.skiJump || 0) + 1; addChain(b, nm, 'struct'); callout(nm, b); } }
   if (r.springAir) { r.springAir = false; run.stats.springRise = Math.max(run.stats.springRise || 0, Math.round(r.y0 - r.yTop)); }
   const along = r.vx * Math.cos(th) + r.vy * Math.sin(th);
   const clean = Math.abs(diff) <= PHYS.sloppyTol; // a clean landing pushes you on
@@ -388,7 +429,7 @@ function catchPath(r, p, s) {
 function bounceOff(r, p) {
   landingTricks(r, 0); const B = p.bounce; r.vy = -B.vy; r.vx = p.next ? clamp((p.next.x - r.x) / p.next.t, B.vx * 0.75, B.vx * 1.25) : clamp(r.vx, B.vx * 0.92, B.vx * 1.08); /* aimed at the next one's middle */ r.y = p.yAtX(r.x) - 2; r.airT = 0; r.rot = 0; r.rotF = 0; r.y0 = r.y; r.yTop = r.y; r.jumped = true; r.squash = 0.2;
   p.flexT = run ? run.t : 0; p.flexX = r.x; hopCaught(r, p); r.hopFrom = p.hop ? { g: p.hop.g, i: p.hop.i, jumped: true, k: r.hopK || 1 } : null; run.stats.bounces = (run.stats.bounces || 0) + 1;
-  if (p.structEnd) { const E = p.structEnd; const b = SCORE.struct * (E.hard ? 2 : 1); run.stats.structs[E.id] = (run.stats.structs[E.id] || 0) + 1; addChain(b, E.name); callout(E.name, b); }
+  if (p.structEnd) { const E = p.structEnd; const b = SCORE.struct * (E.hard ? 2 : 1); run.stats.structs[E.id] = (run.stats.structs[E.id] || 0) + 1; addChain(b, E.name, 'struct'); callout(E.name, b); }
   if (!demo) { Sound.land(); for (let i = 0; i < 12; i++) spawn(r.x + (Math.random() - 0.5) * 50, r.y + 4, (Math.random() - 0.5) * 220, -Math.random() * 180, 0.6, 2 + Math.random() * 3, 'snow'); }
 }
 function attStep(r, dt) {
@@ -410,7 +451,7 @@ function endAttach(r, how) {
   const A = r.att; const p = A.p; r.att = null;
   if (p.mode === 'loop') {
     if (how === 'end') {
-      addChain(SCORE.loop, 'Giant loop'); run.stats.loops++; callout('Giant loop', SCORE.loop);
+      addChain(SCORE.loop, 'Giant loop', 'loop'); run.stats.loops++; callout('Giant loop', SCORE.loop);
       r.grounded = true; r.s = A.v; r.y = world.ground(r.x) || r.y; r.ang = Math.atan(world.slope(r.x)); r.rot = 0; r.rotF = 0; r.airT = 0;
       bankChain(r.x, r.y); controlRegained(r);
     }
@@ -418,12 +459,12 @@ function endAttach(r, how) {
   }
   const m = Math.floor(A.dist / PX_PER_M);
   const pts = SCORE.grindBase + m * SCORE.grindPerM;
-  addChain(pts, PATH_NAMES[p.kind] || 'Grind'); run.stats.grinds++; run.stats.grindKinds[p.kind] = (run.stats.grindKinds[p.kind] || 0) + 1;
+  addChain(pts, PATH_NAMES[p.kind] || 'Grind', 'grind'); run.stats.grinds++; run.stats.grindKinds[p.kind] = (run.stats.grindKinds[p.kind] || 0) + 1;
   callout(PATH_NAMES[p.kind] || 'Grind', pts);
   r.hopFrom = p.hop ? { g: p.hop.g, i: p.hop.i, jumped: how === 'jump', k: r.hopK || 1 } : null; // a hop chain goes on only by a jump off this one
-  if (p.ledge && A.s >= p.len - 40 && A.dist > 120) { /* the high line ridden to its end (each piece of the broken hard one) */ const b = SCORE.ledge * (p.hard ? 2 : 1); run.stats.ledges = (run.stats.ledges || 0) + 1; addChain(b, p.hard ? 'Pro high line' : 'High line'); callout(p.hard ? 'Pro high line' : 'High line', b + pts); }
+  if (p.ledge && A.s >= p.len - 40 && A.dist > 120) { /* the high line ridden to its end (each piece of the broken hard one) */ const b = SCORE.ledge * (p.hard ? 2 : 1); run.stats.ledges = (run.stats.ledges || 0) + 1; addChain(b, p.hard ? 'Pro high line' : 'High line', 'struct'); callout(p.hard ? 'Pro high line' : 'High line', b + pts); }
   if (p.st) { if (r.lastSt === p.st) r.lastStN++; else { r.lastSt = p.st; r.lastStN = 1; } } // (round 19) pieces of one structure ridden in a row
-  if (p.structEnd && A.s >= p.len - 40 && (p.st && p.st.kind === 'houses' ? r.lastStN >= 3 || A.dist > 60 : A.dist > 200)) { const E = p.structEnd; const b = SCORE.struct * (E.hard ? 2 : 1); run.stats.structs[E.id] = (run.stats.structs[E.id] || 0) + 1; addChain(b, E.name); callout(E.name, b + pts); } // (round 18) a structure ridden to its end
+  if (p.structEnd && A.s >= p.len - 40 && (p.st && p.st.kind === 'houses' ? r.lastStN >= 3 || A.dist > 60 : A.dist > 200)) { const E = p.structEnd; const b = SCORE.struct * (E.hard ? 2 : 1); run.stats.structs[E.id] = (run.stats.structs[E.id] || 0) + 1; addChain(b, E.name, 'struct'); callout(E.name, b + pts); } // (round 18) a structure ridden to its end
   if (p.ski) r.skiFrom = p.ski.st; // the ski jump's in-run: where the rider comes down is measured against the K-line
   if (how === 'end') {
     p.at(Math.min(A.s, p.len), TMP);
@@ -479,7 +520,7 @@ function hazards(r, w, dt) {
       v.lifted = true; if (r.grounded) takeoff(r, r.vx, r.vy, r.x, r.y - 2); r.y0 = r.y; r.yTop = r.y; r.jumped = true; r.geyser = true; // the geyser's lift, not a free launch
       r.vy = Math.min(r.vy, -GEYSER.vy); r.vx = Math.max(r.vx, 420); r.airT = 0; r.coyote = 0; run.stats.steamLifts++; run.stats.geysers++;
       const k = run.t - (run.geyserT == null ? -9 : run.geyserT) < 3.4 ? (run.geyserK || 1) + 1 : 1; run.geyserK = k; run.geyserT = run.t; run.stats.geyserChain = Math.max(run.stats.geyserChain, k);
-      const pts = SCORE.steam * k * (v.hard ? 2 : 1); const nm = (v.hard ? 'Pro geyser' : 'Geyser') + (k > 1 ? ' \u00d7' + k : v.hard ? '' : ' launch'); addChain(pts, nm); callout(nm, pts);
+      const pts = SCORE.steam * k * (v.hard ? 2 : 1); const nm = (v.hard ? 'Pro geyser' : 'Geyser') + (k > 1 ? ' \u00d7' + k : v.hard ? '' : ' launch'); addChain(pts, nm, 'geyser'); callout(nm, pts);
       if (!demo) { Sound.steam(); shake = Math.max(shake, 4); }
       for (let q = 0; q < 16; q++) spawn(v.x + (Math.random() - 0.5) * 30, r.y, (Math.random() - 0.5) * 160, -300 - Math.random() * 400, 0.7, 3 + Math.random() * 3, 'snow');
     }
@@ -502,7 +543,7 @@ function gatesStep(r, w) {
     q.lit = true; const k = q.i === 0 || r.gateG !== q.g ? 1 : (r.gateK || 0) + 1; r.gateK = k; r.gateG = q.g; const st = run.stats; st.gates = (st.gates || 0) + 1; st.gatesBest = Math.max(st.gatesBest || 0, k);
     const nm = { aurora: 'Aurora gate', slalom: 'Slalom gate', garden: 'Garden gate' }[q.theme] || 'Gate'; const all = k === q.n; const pts = (SCORE.gate * k + (all ? SCORE.gatesAll : 0)) * (q.hard ? 2 : 1);
     const label = (q.hard ? 'Pro ' + nm.toLowerCase() : nm) + (all ? 's: all ' + q.n : ' \u00d7' + k); if (all) st.gatesAll = (st.gatesAll || 0) + 1;
-    addChain(pts, label); callout(label, pts); if (!demo) Sound.chain(3 + k);
+    addChain(pts, label, 'gate'); callout(label, pts); if (!demo) Sound.chain(3 + k);
   }
 }
 // a hop chain (bench row, boats, the double flight): catching the next rideable of the group after a jump off the one
@@ -514,7 +555,7 @@ function hopCaught(r, p) {
   if (f && f.g === h.g && f.jumped && h.i === f.i + 1) {
     const k = f.k + 1; r.hopK = k; const st = run.stats; st.hops[h.id] = (st.hops[h.id] || 0) + 1; st.hopsBest[h.id] = Math.max(st.hopsBest[h.id] || 0, k);
     const pts = (SCORE.hop * k + (h.i === h.n - 1 ? SCORE.hopAll : 0)) * (h.hard ? 2 : 1); /* the hard form pays double */ const name = h.name + ' \u00d7' + k + (h.i === h.n - 1 ? ' complete' : '');
-    addChain(pts, name); callout(name, pts); if (!demo) Sound.chain(3 + k); // (round 17) the callout says it; no popup on the rider as well
+    addChain(pts, name, 'hop'); callout(name, pts); if (!demo) Sound.chain(3 + k); // (round 17) the callout says it; no popup on the rider as well
   } else r.hopK = 1;
 }
 function collect(r, w) {
@@ -550,7 +591,7 @@ function countHeart(h, pos, r, w) {
 function takeHeart(h, x, y) {
   if (!h.counted) countHeart(h, { x, y }, R, world);
   h.taken = true; if (demo) return;
-  run.hearts++; run.heartPts += SCORE.heart;
+  run.hearts++; run.heartPts += SCORE.heart * run.lv; run.stats.heartsAt[run.lv - 1]++; // [M3-N] worth the multiplier's level
   if (h.arc) { // a fully collected arc: a small bonus and a short callout
     const A = run.arcs || (run.arcs = {}); A[h.g] = (A[h.g] || 0) + 1; if (DBG.judgeLog) console.log('heart', JSON.stringify({ g: h.g, i: world.hearts.filter((q) => q.g === h.g).indexOf(h), x: Math.round(x), y: Math.round(y), rx: Math.round(R.x), ry: Math.round(R.y), gy: Math.round(world.ry(R.x)), air: !R.grounded, jumped: R.jumped })); run.stats.arcHearts = (run.stats.arcHearts || 0) + 1;
     if (A[h.g] === world.arcSize[h.g]) { run.stats.arcsFull = (run.stats.arcsFull || 0) + 1; addChain(SCORE.arc, 'Heart arc'); callout('Heart arc', SCORE.arc); }

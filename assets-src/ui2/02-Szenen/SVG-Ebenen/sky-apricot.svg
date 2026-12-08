@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <title>Apricotfarbener Himmel</title>
+  <defs><linearGradient id="sunset" x2="0" y2="1" gradientUnits="objectBoundingBox">
+<stop stop-color="#d88582"/><stop offset=".58" stop-color="#eea18c"/><stop offset="1" stop-color="#ffc79c"/>
+</linearGradient>
+
+  </defs>
+<rect x="0" y="0" width="1600" height="900" rx="0" fill="url(#sunset)" />
+</svg>

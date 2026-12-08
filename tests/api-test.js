@@ -37,7 +37,7 @@ async function call(port, method, path, body, ip) {
   assert.strictEqual(r.json.rank, 1);
   r = await call(port, 'POST', '/api/scores', { playerId: A, nick: 'Alice', rider: 'rachel-lim', charity: 'charity-c', score: 900, hearts: 1, dist: 5000 });
   assert.strictEqual(r.json.best, 1200); assert.strictEqual(r.json.improved, false); assert.strictEqual(r.json.rank, 2); console.log('ok lower run does not replace best');
-  r = await call(port, 'POST', '/api/scores', { playerId: A, nick: 'Alice', rider: 'rachel-lim', charity: 'charity-a', score: 2000, hearts: 12, dist: 1111 });
+  r = await call(port, 'POST', '/api/scores', { playerId: A, nick: 'Alice', rider: 'rachel-lim', charity: 'charity-a', score: 2000, hearts: 12, heartPts: 300, dist: 1111 }); // [M3-N] 12 hearts at x5: 300 points
   assert.strictEqual(r.json.best, 2000); assert.strictEqual(r.json.rank, 1);
   r = await call(port, 'GET', '/api/scores?limit=100');
   assert.strictEqual(r.status, 200); assert.strictEqual(r.json.scores.length, 2);
@@ -45,6 +45,7 @@ async function call(port, method, path, body, ip) {
   assert.strictEqual(r.json.scores[0].id, idA); assert.strictEqual(r.json.scores[0].nick, 'Alice'); assert.strictEqual(r.json.scores[0].charity, 'charity-a');
   assert.ok(!JSON.stringify(r.json).includes(A), 'private playerId must not leak');
   assert.deepStrictEqual(r.json.scores.map((s) => s.dist), [1111, 900], 'dist stored with the best run only');
+  assert.deepStrictEqual(r.json.scores.map((s) => s.heartPts), [300, null], '[M3-N] heartPts kept; an entry without it (before Version 33) reads null'); console.log('ok heartPts optional and stored');
   console.log('ok dist kept with best run (worse run with longer dist ignored)');
   console.log('ok ranking + best per player + no playerId leak');
   // nick sanitising (first post stored before improvement replaced it: check via a fresh player)
@@ -63,10 +64,14 @@ async function call(port, method, path, body, ip) {
     [{ playerId: A, rider: 'rachel-lim', charity: 'charity-a', score: 5, dist: -3 }, 400],
     [{ playerId: A, rider: 'rachel-lim', charity: 'charity-a', score: 5, dist: 12.5 }, 400],
     [{ playerId: A, rider: 'rachel-lim', charity: 'charity-a', score: 5, dist: 2000000 }, 400],
+    [{ playerId: A, rider: 'rachel-lim', charity: 'charity-a', score: 900, hearts: 10, heartPts: 260 }, 400], // [M3-N] more than 25 per heart
+    [{ playerId: A, rider: 'rachel-lim', charity: 'charity-a', score: 900, hearts: 10, heartPts: 40 }, 400], // less than 5 per heart
+    [{ playerId: A, rider: 'rachel-lim', charity: 'charity-a', score: 100, hearts: 10, heartPts: 150 }, 400], // more than the score
+    [{ playerId: A, rider: 'rachel-lim', charity: 'charity-a', score: 900, hearts: 10, heartPts: 12.5 }, 400],
     ['{not json', 400]
   ];
-  for (const [b, st] of bad) { const rr = await call(port, 'POST', '/api/scores', b, '198.51.100.9'); assert.strictEqual(rr.status, st, JSON.stringify(b).slice(0, 80) + ' -> ' + rr.status); }
-  console.log('ok validation (bad id, removed rider, unknown charity, non-integer, ceiling, bad dist x3, 2KB cap, bad JSON)');
+  for (const [i, [b, st]] of bad.entries()) { const rr = await call(port, 'POST', '/api/scores', b, '198.51.100.' + (9 + Math.floor(i / 10))); /* ([M3-N] more cases than one address may post in a minute: ten per address) */ assert.strictEqual(rr.status, st, JSON.stringify(b).slice(0, 80) + ' -> ' + rr.status); }
+  console.log('ok validation (bad id, removed rider, unknown charity, non-integer, ceiling, bad dist x3, heartPts x4, 2KB cap, bad JSON)');
   // rate limit: 12 POST/min per IP
   let last; for (let i = 0; i < 14; i++) last = await call(port, 'POST', '/api/scores', { playerId: B, rider: 'markus-maag', charity: 'charity-b', score: 1 }, '192.0.2.50');
   assert.strictEqual(last.status, 429); console.log('ok rate limit 429');

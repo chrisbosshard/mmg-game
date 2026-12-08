@@ -9,14 +9,17 @@ const UI_SNOW = '#f4f2f7'; const UI_SCARF = '#f08a24'; // (round 24) the UI's sn
    shadow under stroked text every frame is a filter pass each time. The sprite is in device pixels and is set on whole
    pixels while it matches the zoom (crisp, as drawn directly); it is re-made when the size moves by more than 1 %. */
 const TXT = { m: new Map(), frame: 0, ver: 0 };
+// [M3-Q] the HUD groups' size on screen (CSS px), measured when the ride starts and on resize, never per frame: the popups and the
+// trick callout keep clear of them
+const HUDBOX = { lW: 470, lH: 100, rW: 130, rH: 64 };
 if (typeof document !== 'undefined' && document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { TXT.ver++; });
 function textSprite(text, F, lw, alphabetic) { // F: font size, lw: edge width, both in device px
   const Fq = Math.max(4, Math.round(F * 2) / 2); const key = text + '|' + Fq + '|' + (alphabetic ? 1 : 0) + '|' + TXT.ver; let q = TXT.m.get(key);
   if (!q) {
     if (TXT.m.size > 24) { let old = null; for (const [k2, v] of TXT.m) if (!old || v.used < old[1].used) old = [k2, v]; cvFree(old[1].c); TXT.m.delete(old[0]); }
-    const c = document.createElement('canvas'); let g = c.getContext('2d'); const font = `500 ${Fq}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; g.font = font; const pad = 20 + Math.ceil(lw);
+    const c = document.createElement('canvas'); let g = c.getContext('2d'); const font = `700 ${Fq}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`; g.font = font; const pad = 20 + Math.ceil(lw);
     const tw = g.measureText(text).width; c.width = Math.ceil(tw) + 2 * pad; c.height = Math.ceil(Fq * 1.5) + 2 * pad; g = c.getContext('2d'); g.font = font;
-    const ax = c.width / 2; const ay = alphabetic ? pad + Math.round(Fq * 1.1) : c.height / 2; g.textAlign = 'center'; g.textBaseline = alphabetic ? 'alphabetic' : 'middle'; g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = 'rgba(31,33,64,0.75)';
+    const ax = c.width / 2; const ay = alphabetic ? pad + Math.round(Fq * 1.1) : c.height / 2; g.textAlign = 'center'; g.textBaseline = alphabetic ? 'alphabetic' : 'middle'; g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = 'rgba(21,59,70,0.8)';
     g.shadowColor = 'rgba(20,18,48,0.5)'; g.shadowBlur = 8; g.shadowOffsetY = 1; g.strokeText(text, ax, ay); g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetY = 0; g.fillStyle = UI_SNOW; g.fillText(text, ax, ay);
     q = { c, ax, ay, F: Fq }; TXT.m.set(key, q);
   }
@@ -898,17 +901,26 @@ function glowSprite(kind) {
   g.fillStyle = gr; g.beginPath(); g.arc(32, 32, 30, 0, TAU); g.fill(); glowSprites[kind] = c; return c;
 }
 // a heart with its glow, pre-drawn at the current zoom (bucketed) so each heart costs one drawImage
-let heartSpr = null;
-function heartSprite(s) {
-  const q = Math.max(0.25, Math.round(s * DPR * 8) / 8); if (heartSpr && heartSpr.q === q) return heartSpr;
-  const c = document.createElement('canvas'); c.width = c.height = Math.ceil(64 * q); const g = c.getContext('2d'); g.scale(q, q);
-  g.drawImage(glowSprite('heart'), 0, 0);
-  heartPath(g, 32, 32, 11); g.fillStyle = '#ffc94a'; g.fill(); g.lineWidth = 2.2; g.strokeStyle = '#fff1c4'; g.stroke();
-  heartPath(g, 30, 30, 4.5); g.fillStyle = 'rgba(255,250,220,0.7)'; g.fill();
-  heartSpr = { c, q }; return heartSpr;
+// [M3-N] one sprite per hearts-multiplier level: the glow grows larger and stronger with the level (x1 is the old heart,
+// 64 units; x5 reaches 104 units), made once per zoom bucket and level, never a shadowBlur
+const HEART_GLOW = [[30, 0.65, 0], [33, 0.72, 0.12], [36, 0.8, 0.2], [40, 0.86, 0.28], [45, 0.92, 0.36]]; // radius, inner alpha, warm ring alpha
+const heartSprs = [];
+function heartSprite(s, lv) {
+  lv = clamp(lv | 0 || 1, 1, 5); const q = Math.max(0.25, Math.round(s * DPR * 8) / 8); const old = heartSprs[lv]; if (old && old.q === q) return old;
+  const G = HEART_GLOW[lv - 1]; const U = lv === 1 ? 64 : Math.ceil(G[0] + 2) * 2; const m = U / 2;
+  const c = document.createElement('canvas'); c.width = c.height = Math.ceil(U * q); const g = c.getContext('2d'); g.scale(q, q);
+  if (lv === 1) g.drawImage(glowSprite('heart'), 0, 0);
+  else {
+    const gr = g.createRadialGradient(m, m, 2, m, m, G[0]); gr.addColorStop(0, 'rgba(255,214,110,' + G[1] + ')'); gr.addColorStop(0.45, 'rgba(255,186,96,' + (G[1] * 0.55).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(255,170,90,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(m, m, G[0], 0, TAU); g.fill();
+    if (G[2] > 0) { g.lineWidth = 2.5; g.strokeStyle = 'rgba(255,236,170,' + G[2] + ')'; g.beginPath(); g.arc(m, m, 17 + lv, 0, TAU); g.stroke(); } // a soft ring round the heart from x2 up
+  }
+  heartPath(g, m, m, 11); g.fillStyle = '#ffc94a'; g.fill(); g.lineWidth = 2.2; g.strokeStyle = '#fff1c4'; g.stroke();
+  heartPath(g, m - 2, m - 2, 4.5); g.fillStyle = 'rgba(255,250,220,0.7)'; g.fill();
+  const spr = { c, q, U }; heartSprs[lv] = spr; return spr;
 }
 function drawHearts(t, x0, x1, s) {
-  const w = world; let prev = null; const spr = heartSprite(s).c; const dots = []; const show = [];
+  const w = world; let prev = null; const hs = heartSprite(s, run && !demo ? run.lv : 1); const spr = hs.c; const U = hs.U; const U2 = U / 2; const dots = []; const show = []; // [M3-N] the glow of the multiplier's level
   for (let i = 0; i < w.hearts.length; i++) {
     const h = w.hearts[i]; let x; let y;
     if (h.pull && !h.taken) { x = h.px; y = h.py; } else { if (h.kind !== 'path' && (h.x < x0 - 80 || h.x > x1 + 80)) { prev = null; continue; } w.heartPos(h, TMP2); x = TMP2.x; y = TMP2.y + Math.sin(t * 3 + i) * 3; }
@@ -924,7 +936,7 @@ function drawHearts(t, x0, x1, s) {
       ctx.fill();
     }
   }
-  for (let i = 0; i < show.length; i += 2) ctx.drawImage(spr, show[i] - 32, show[i + 1] - 32, 64, 64);
+  for (let i = 0; i < show.length; i += 2) ctx.drawImage(spr, show[i] - U2, show[i + 1] - U2, U, U);
 }
 // upgrade icons (also used by the HUD)
 function drawUpgradeIcon(g, kind, x, y, r, t) {
@@ -969,7 +981,7 @@ function drawFlags(x0, x1, t) {
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fillStyle = '#f2a98e'; ctx.fill(); ctx.clip();
     const im = f.pic; if (im && im.ok) ctx.drawImage(im.img, cx - r * 1.3, cy - r * 1.05, r * 2.6, r * 2.6); else if (im) ctx.drawImage(im.canvas, cx - r, cy - r, r * 2, r * 2);
     ctx.restore(); ctx.lineWidth = 2.5; ctx.strokeStyle = f.record ? '#ffcf5a' : '#fbf3ee'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
-    ctx.font = `500 ${Math.round(13 * big)}px 'DM Sans', system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = `700 ${Math.round(13 * big)}px Rubik, 'Segoe UI', Arial, system-ui, sans-serif`; /* [M3-Q] Rubik */ ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#262449'; ctx.fillText(f.label, f.x + 7, gy - ph + 17 * big + wave * 0.5);
   }
 }
@@ -1166,38 +1178,38 @@ function drawWorld(P, alpha, t) {
   const fs = Math.round(22 / Math.max(0.6, s));
   for (let i = 0; i < popups.length && !SKIP.has('ui'); i++) {
     const p = popups[i]; const a = 1 - clamp((p.t - 0.8) / 0.5, 0, 1);
-    ctx.font = `500 ${Math.round(fs * p.size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`;
+    ctx.font = `700 ${Math.round(fs * p.size)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`;
     const tw = ctx.measureText(p.text).width; const px = inView(p.x, tw, cx, s); // (round 17) never cut off at a screen edge
     let py = p.y - p.t * 24; { /* the HUD has no plates any more: a popup that would drift into the score or the record line is held just below that group */
-      const ph = W <= 600; const sL = W / 2 + (px - tw / 2 - cx) * s; const sR = sL + tw * s; const sY = H / 2 + (py - cy) * s; const half = fs * p.size * s * 0.6;
-      const floor = sL < 250 ? (ph ? 150 : 118) : sR > W - (ph ? 170 : 290) ? (ph ? 116 : 84) : 0; if (sY - half < floor) py += (floor - (sY - half)) / s; }
+      const sL = W / 2 + (px - tw / 2 - cx) * s; const sR = sL + tw * s; const sY = H / 2 + (py - cy) * s; const half = fs * p.size * s * 0.6;
+      const floor = sL < HUDBOX.lW + 10 ? HUDBOX.lH + 8 : sR > W - HUDBOX.rW - 10 ? HUDBOX.rH + 8 : 0; if (sY - half < floor) py += (floor - (sY - half)) / s; } // [M3-Q] the HUD's own boxes (measured on resize)
     // (round 24) calm: snow type with a thin soft ink edge (the popup's own colour is kept only as a hint of tint)
     if (GPU.on) { drawTextSprite(p.text, (W / 2 + sx + (px - cx) * s) * DPR, (H / 2 + sy + (py - cy) * s) * DPR, Math.round(fs * p.size) * s * DPR, 1.5 * DPR, a, false); continue; }
-    ctx.globalAlpha = a; ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(p.text, px, py); softShadow(false);
+    ctx.globalAlpha = a; ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(21,59,70,0.8)'; softShadow(true); ctx.strokeText(p.text, px, py); softShadow(false);
     ctx.fillStyle = UI_SNOW; ctx.fillText(p.text, px, py); ctx.globalAlpha = 1;
   }
   if (run && run.chain.pts > 0 && !r.crashed && !SKIP.has('ui')) {
     const m = biomeMult(); const txt = 'Chain ' + run.chain.pts + (m > 1 ? ' ' + multText(m) : '');
     const pulse = 1; // (round 24) no pulse
-    ctx.font = `500 ${Math.round(fs * 0.85 * pulse)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`;
+    ctx.font = `700 ${Math.round(fs * 0.85 * pulse)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`;
     const tx = inView(r.x, ctx.measureText(txt).width, cx, s); const ty = r.y - 165 / Math.max(0.8, s); // (round 17) above the popups, below the callout
     if (GPU.on) drawTextSprite(txt, (W / 2 + sx + (tx - cx) * s) * DPR, (H / 2 + sy + (ty - cy) * s) * DPR, Math.round(fs * 0.85 * pulse) * s * DPR, 1.5 * DPR, 1, false);
-    else { ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(txt, tx, ty); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(txt, tx, ty); }
+    else { ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(21,59,70,0.8)'; softShadow(true); ctx.strokeText(txt, tx, ty); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(txt, tx, ty); }
     ctx.fillStyle = UI_SCARF; ctx.fillRect(tx - 12 / s, ty + fs * 0.55, 24 / s, 2 / s); // the scarf hairline under the running chain
   }
   ctx.restore();
   // the trick callout, in screen space next to the rider so it stays legible at any zoom
   if (run && run.callout && !demo && !SKIP.has('ui')) {
     const c = run.callout; const a = 1 - clamp((c.t - 1.1) / 0.5, 0, 1); const pop = 1; // (round 24) no pop
-    const rx = (r.x - cx) * s + W / 2; const ry = Math.max(W < H ? 128 : 70, (r.y - cy) * s + H / 2 - Math.max(150 * s + 44, H * 0.26) - c.t * 16); // (round 17) well above the rider and the line ahead, also on a phone
+    const rx = (r.x - cx) * s + W / 2; const ry = Math.max(W < H ? Math.max(128, HUDBOX.lH + 40) : 70, (r.y - cy) * s + H / 2 - Math.max(150 * s + 44, H * 0.26) - c.t * 16); // (round 17) well above the rider and the line ahead, also on a phone
     const size = clamp(Math.round(Math.min(W, H) * 0.05), 20, 34) * pop;
     const ry2 = App.bannerAt && performance.now() - App.bannerAt < 2700 ? Math.min((r.y - cy) * s + H / 2 - 60, Math.max(ry, H * 0.37 + size)) : ry; // under the scene banner while it shows (22-34 % of the height), still above the rider
     ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
-    const tw = (ctx.font = `500 ${Math.round(size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`, ctx.measureText(c.text).width); let tx = clamp(clamp(rx + W * 0.12, W * 0.3, W * 0.72), tw / 2 + 10, W - tw / 2 - 10); if (ry2 < 130 && W > H) tx = Math.min(W - tw / 2 - 10, Math.max(tx, 236 + tw / 2)); // (round 18) high up: clear of the score block on the left
-    ctx.font = `500 ${Math.round(size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; ctx.lineWidth = 1.75; ctx.strokeStyle = 'rgba(31,33,64,0.75)';
+    const tw = (ctx.font = `700 ${Math.round(size)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`, ctx.measureText(c.text).width); let tx = clamp(clamp(rx + W * 0.12, W * 0.3, W * 0.72), tw / 2 + 10, W - tw / 2 - 10); if (ry2 < HUDBOX.lH + 34 && W > H) tx = Math.min(W - tw / 2 - 10, Math.max(tx, HUDBOX.lW + 16 + tw / 2)); // (round 18) high up: clear of the score block on the left ([M3-Q] its measured size)
+    ctx.font = `700 ${Math.round(size)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`; ctx.lineWidth = 1.75; ctx.strokeStyle = 'rgba(21,59,70,0.8)';
     if (GPU.on) { drawTextSprite(c.text, tx * DPR, ry2 * DPR, Math.round(size) * DPR, 1.75 * DPR, a, true); drawTextSprite('+' + fmt(c.pts), tx * DPR, (ry2 + size * 0.95) * DPR, Math.round(size * 0.8) * DPR, 1.75 * DPR, a, true); ctx.restore(); return; }
     softShadow(true); ctx.strokeText(c.text, tx, ry2); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(c.text, tx, ry2);
-    ctx.font = `500 ${Math.round(size * 0.8)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; softShadow(true); ctx.strokeText('+' + fmt(c.pts), tx, ry2 + size * 0.95); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText('+' + fmt(c.pts), tx, ry2 + size * 0.95);
+    ctx.font = `700 ${Math.round(size * 0.8)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`; softShadow(true); ctx.strokeText('+' + fmt(c.pts), tx, ry2 + size * 0.95); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText('+' + fmt(c.pts), tx, ry2 + size * 0.95);
     ctx.restore();
   }
 }

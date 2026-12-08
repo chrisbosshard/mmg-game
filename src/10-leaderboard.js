@@ -13,7 +13,8 @@ function sanitizeEntry(id, d) {
     rider: isStr(d.rider) && RIDER_BY_ID[d.rider] ? d.rider : null,
     charity: isStr(d.charity) && CHARITY_BY_ID[d.charity] ? d.charity : null,
     nick: cleanText(d.nick, 24), hearts: clampInt(d.hearts, 0, 100000), at: clampInt(d.at, 0, 4102444800000),
-    dist: Number.isInteger(Number(d.dist)) && Number(d.dist) > 0 && Number(d.dist) <= MAX_DIST ? Number(d.dist) : 0
+    dist: Number.isInteger(Number(d.dist)) && Number(d.dist) > 0 && Number(d.dist) <= MAX_DIST ? Number(d.dist) : 0,
+    heartPts: d.heartPts != null && Number.isFinite(Number(d.heartPts)) ? clampInt(d.heartPts, 0, clampInt(d.hearts, 0, 100000) * 25) : null // [M3-N] 5-25 per heart (Version 33); null before
   };
 }
 const byBest = (a, b) => (b.best - a.best) || (a.at - b.at);
@@ -41,7 +42,7 @@ const Board = {
   localSubmit(run) {
     const list = this.localLoad(); const id = this.localKey(run.nick); const cur = list.find((e) => e.id === id);
     if (cur && cur.best >= run.score) return { prevBest: cur.best };
-    const e = { id, best: run.score, rider: run.rider, charity: run.charity, nick: run.nick, hearts: run.hearts, at: Date.now(), dist: run.dist };
+    const e = { id, best: run.score, rider: run.rider, charity: run.charity, nick: run.nick, hearts: run.hearts, heartPts: run.heartPts, at: Date.now(), dist: run.dist };
     const next = list.filter((x) => x.id !== id); next.push(e); next.sort(byBest); this.localSave(next);
     return { prevBest: cur ? cur.best : 0 };
   },
@@ -120,7 +121,7 @@ const Board = {
     const prevBest = this.restBest;
     if (run.score <= prevBest) return { prevBest };
     try {
-      const o = await this.fetchJson('/scores', { method: 'POST', body: JSON.stringify({ playerId: this.playerId(), nick: run.nick, rider: run.rider, charity: run.charity, score: run.score, hearts: run.hearts, dist: run.dist }) });
+      const o = await this.fetchJson('/scores', { method: 'POST', body: JSON.stringify({ playerId: this.playerId(), nick: run.nick, rider: run.rider, charity: run.charity, score: run.score, hearts: run.hearts, heartPts: run.heartPts, dist: run.dist }) }); // [M3-N] heartPts
       if (!o || o.ok !== true) throw new Error('rejected');
       if (isStr(o.id) && o.id.length <= 200) { this.restPublicId = o.id; lsSet('mmgride.rest.pubid', o.id); }
       const best = clampInt(o.best, 0, MAX_SCORE); this.restBest = Math.max(best, run.score); lsSet('mmgride.rest.best', String(this.restBest));
@@ -187,7 +188,7 @@ const Board = {
     const prevBest = this.sharedBest;
     if (this.readOnly || !this.myId) return { prevBest, saved: false, note: 'Saved on this device only: this board is view-only for you.' };
     if (run.score <= prevBest) return { prevBest };
-    const body = { best: run.score, rider: run.rider, charity: run.charity, nick: cleanText(run.nick, 24), hearts: run.hearts, dist: run.dist, at: Date.now() };
+    const body = { best: run.score, rider: run.rider, charity: run.charity, nick: cleanText(run.nick, 24), hearts: run.hearts, heartPts: run.heartPts, dist: run.dist, at: Date.now() }; // [M3-N] heartPts
     const ref = this.db.collection('scores').doc(this.myId);
     for (let attempt = 0; attempt < 2; attempt++) {
       try { await ref.set(body); this.sharedBest = run.score; return { prevBest, saved: true }; }

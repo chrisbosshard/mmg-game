@@ -13,6 +13,7 @@
  * ==================================================================== */
 const BD_PERIOD = 65536; const BD_SLIDE = 0.12; const BD_BLEND = 1500;
 const Backdrop = {
+  artWaits: 0, standIns: 0, // [M3-E] layer draws that waited for their art (drew nothing) / drew a stand-in although the art was delivered
   rt: [], track: 0, k: 1, V: 720, hy: 0, anchor: 0, zr: 1, log: null, frame: 0, drawnImages: 0,
   init() {
     this.rt = [];
@@ -142,6 +143,7 @@ function softCtx() { // one spare canvas, the size of the screen, for the layers
   if (softCv.width !== canvas.width || softCv.height !== canvas.height) { softCv.width = canvas.width; softCv.height = canvas.height; }
   const og = softCv.getContext('2d'); og.setTransform(1, 0, 0, 1, 0, 0); og.globalCompositeOperation = 'source-over'; og.globalAlpha = 1; og.imageSmoothingEnabled = true; og.clearRect(0, 0, softCv.width, softCv.height); return og;
 }
+const ART_FADE_MS = 400; // [M3-E]
 function drawLayerRT(r, bl, P, t) {
   const B = Backdrop; const L = r.L; const g = ctx;
   const fg = r.fg;
@@ -173,7 +175,16 @@ function drawLayerRT(r, bl, P, t) {
       const nl = rg.lo > -1e5 && rg.lo > vlo - R && rg.lo < vhi + R; const nh = rg.hi < 1e5 && rg.hi > vlo - R && rg.hi < vhi + R;
       if (nl || nh) { soft = { F, nl, nh }; const og = softCtx(); og.setTransform(g.getTransform()); c.g = og; c.soft = true; c.alpha = 1; }
     }
-    if (!(L.src && drawImageLayer(c, L, r))) {
+    // [M3-E] a layer with delivered art never shows its stand-in (the procedural painter) while the art is on its way: nothing
+    // is drawn there (the sky and the snow are), and the art fades in over ART_FADE_MS once it is in. The painter is drawn
+    // only for a layer without art or whose every file failed (tests/backdrop.js: blocked art)
+    const waits = L.src && L.srcs.some((x) => !Art.failed(x)); let fadeA = 1;
+    if (waits) {
+      fadeA = r.artT0 == null ? 1 : r.artT0 < 0 ? 0 : clamp((performance.now() - r.artT0) / ART_FADE_MS, 0, 1); if (fadeA < 1 && !soft) { g.globalAlpha = rg.a * fadeA; c.alpha = rg.a * fadeA; } // (a soft-edged layer takes it when it is put down below)
+      if (!drawImageLayer(c, L, r)) { r.artT0 = -1; Backdrop.artWaits++; } else if (r.artT0 === -1) r.artT0 = performance.now();
+    }
+    if (!waits && !(L.src && drawImageLayer(c, L, r))) {
+      if (L.src && !L.srcs.every((x) => Art.failed(x))) Backdrop.standIns++; // (never: counted for tests/backdrop.js)
       const pf = PAINTERS[L.painter] || PAINTERS['generic.range']; if (!fg) c.P = hazedPalette(P, L.depth);
       // painters pick their features between c.lo and c.hi: widen that band well past the view (canvas clips the rest),
       // so a feature whose anchor is just off screen but whose shape reaches into it never pops in or out at the edge
@@ -195,7 +206,7 @@ function drawLayerRT(r, bl, P, t) {
       const ramp = (x0, x1) => { const gr = og.createLinearGradient(x0, 0, x1, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.3, 'rgba(0,0,0,0.2)'); gr.addColorStop(0.7, 'rgba(0,0,0,0.8)'); gr.addColorStop(1, 'rgba(0,0,0,1)'); og.fillStyle = gr; og.fillRect(vlo - 6000, -30000, vhi - vlo + 12000, 60000); };
       if (soft.nl) ramp(rg.lo, rg.lo + soft.F); if (soft.nh) ramp(rg.hi, rg.hi - soft.F);
       og.globalCompositeOperation = 'source-over';
-      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = rg.a; g.drawImage(og.canvas, 0, 0); g.restore(); g.globalAlpha = rg.a;
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = rg.a * fadeA; g.drawImage(og.canvas, 0, 0); g.restore(); g.globalAlpha = rg.a;
     }
     if (clipIt) g.restore();
   }
@@ -225,6 +236,8 @@ function onceX(r, rg) {
 const fogColOf = (b) => mixRgb(BIOME[b].P.haze, [255, 255, 255], 0.35);
 function layerImg(L, c, b) { return Art.get(L.src, c.h * DPR, BIOME[b].P.haze, L.haze, false, 0, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor); }
 // all sources of a layer, scaled to one pixel density (so a shorter strip stays shorter); null until all are ready
+// [M3-E] a strip whose new size is still being made is drawn from its last size meanwhile (stand: true for every layer, it was
+// the foreground only): a resize or a resolution step never blanks a layer
 function layerImgs(L, c, b) {
   const recs = []; let maxH = 0;
   for (const src of L.srcs) { const rec = Art.rec(src); if (!rec) { if (Art.failed(src)) continue; return null; } recs.push([src, rec]); maxH = Math.max(maxH, rec.img.naturalHeight); }
@@ -233,7 +246,7 @@ function layerImgs(L, c, b) {
   // c.rs: extra raster scale (foreground pieces are drawn under a zoom transform; rasterise at that size so they stay crisp)
   const rs = c.rs || 1;
   for (const [src, rec] of recs) {
-    const ih = c.h * rec.img.naturalHeight / maxH; const img = (L.shade ? Art.get(src, ih * DPR * rs, BIOME[b].P.dark, L.shade, rs !== 1, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor) : Art.get(src, ih * DPR * rs, BIOME[b].P.haze, L.haze, rs !== 1, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor)); if (!img) return null;
+    const ih = c.h * rec.img.naturalHeight / maxH; const img = (L.shade ? Art.get(src, ih * DPR * rs, BIOME[b].P.dark, L.shade, true, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor) : Art.get(src, ih * DPR * rs, BIOME[b].P.haze, L.haze, true, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor)); if (!img) return null;
     out.push({ src, img, iw: ih * img.width / img.height, ih, fade: L.fadeBase || 0 });
   }
   return out;

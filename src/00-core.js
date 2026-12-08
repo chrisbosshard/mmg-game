@@ -46,9 +46,10 @@ const RIDER_BY_ID = Object.create(null); ROSTER.forEach((r) => { RIDER_BY_ID[r.i
 const CHARITIES = [];
 (Array.isArray(CFG.charities) ? CFG.charities : []).forEach((c) => {
   if (!c || !isStr(c.id) || !c.id || CHARITIES.some((x) => x.id === c.id)) return;
-  CHARITIES.push({ id: c.id.slice(0, 64), name: cleanText(c.name, 60) || c.id, blurb: cleanText(c.blurb, 160), color: color(c.color, '#ff8a1f') });
+  const icons = ['mountain', 'leaves', 'heart']; // [M3-Q] the card's picture (art/ui/icon-*.svg); by position when not given
+  CHARITIES.push({ id: c.id.slice(0, 64), name: cleanText(c.name, 60) || c.id, blurb: cleanText(c.blurb, 160), color: color(c.color, '#ff8a1f'), icon: icons.includes(c.icon) ? c.icon : icons[CHARITIES.length % 3] });
 });
-if (!CHARITIES.length) CHARITIES.push({ id: 'charity', name: 'Our charity', blurb: '', color: '#ff8a1f' });
+if (!CHARITIES.length) CHARITIES.push({ id: 'charity', name: 'Our charity', blurb: '', color: '#ff8a1f', icon: 'heart' });
 const CHARITY_BY_ID = Object.create(null); CHARITIES.forEach((c) => { CHARITY_BY_ID[c.id] = c; });
 
 const DON = (CFG.donation && typeof CFG.donation === 'object') ? CFG.donation : {};
@@ -61,13 +62,14 @@ if (!DONATION.split.length) DONATION.split = [50, 30, 20];
 
 const STR_DEFAULTS = {
   title: 'MMG Charity Ride', tagline: 'Ride for a good cause this Christmas.', play: 'Play', leaderboard: 'Leaderboard',
-  chooseRider: 'Choose your rider', confirmRider: 'Ride as {name}', chooseCharity: 'Who are you riding for?',
-  nickLabel: 'Your name on the leaderboard', nickPlaceholder: 'Your name', startRide: 'Start riding',
+  chooseRider: 'Choose your rider', confirmRider: 'Continue', chooseCharity: 'Ride for a cause', // [M3-Q] the mockup's words
+  nickLabel: 'Leaderboard name', nickPlaceholder: 'Your name', startRide: 'Start riding',
   howTo: 'Hold Space to race, let go to jump. ← brakes (and cancels the jump). In the air: ← → flip, ↓ grab. Tab freezes, Esc pauses.',
   howToTouch: 'Hold the screen to race, let go to jump. Hold the brake button (bottom left) to slow down; in the air it flips, a tap grabs.',
   rideAgain: 'Ride again', changeRider: 'Change rider', back: 'Back', sharedBoard: 'Shared board', localBoard: 'This device only',
   donationTitle: 'Donation split', donationRule: 'Each player counts once with their best run. The charities of the top 3 players share the pot.',
-  newRecord: 'New record!', personalBest: 'Personal best', footer: ''
+  newRecord: 'New record!', personalBest: 'Personal best', footer: '',
+  howToTitle: 'How to play', gaugeHint: 'Tricks fill the gauge under the multiplier: the higher it goes, the more every heart is worth.', heartsLevel: 'Hearts ×{n}' // [M3-Q] [M3-N]
 };
 const S = Object.assign({}, STR_DEFAULTS);
 if (CFG.strings && typeof CFG.strings === 'object') for (const k in STR_DEFAULTS) if (isStr(CFG.strings[k])) S[k] = cleanText(CFG.strings[k], 300);

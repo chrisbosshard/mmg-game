@@ -294,6 +294,31 @@ Tricks (big air, backflips, grabs, grinds, loop, geyser launches, hop chains, ro
 with a callout ("Grab + Backflip +45"); a clean landing banks chain × biome multiplier, a crash or sloppy landing
 loses it. Rival flags mark where the top 10 players' best runs ended.
 
+**Hearts multiplier (round 27, Version 33).** A heart is worth 5 points × the hearts multiplier when it is taken, ×1 up to
+×5 (the coral plaque in the HUD, with its gauge under it). The gauge fills with the trick points of every chain landed
+clean, before the scene multiplier; a chain of different kinds of trick (flips, grabs, big air, grinds and rides, the loop,
+hop chains, gates, springs, geysers, structures) fills more (+35 % per further kind, up to four). Clean, Gap, Close call,
+Cliff drop, Thin ice, Smash / Deflect and Heart arc score as before but fill nothing, so a plain jump gives nothing. Full =
+the next level ("Hearts ×3" under the plaque; the hearts on the slope glow stronger); each level needs more (120, 200,
+300, 420 points). On the snow with nothing going on the gauge drains, faster at higher levels (4, 18, 35, 55, 80 points a
+second, after 0.6 s of grace); empty = one level down, restarting half full (never straight to ×1, a step down is quiet).
+A lost chain costs a quarter of the gauge, not a level. The bots (tables in the round-27 notes): a newcomer stays near ×1,
+a rider with a trick every few seconds holds ×2–×3, only sustained, varied tricking reaches ×5. The scene multiplier for
+tricks is unchanged. The end sheet splits the score into distance, hearts (with the highest multiplier reached) and
+tricks. Scores from before Version 33 are not comparable (hearts were 5 points flat): clear the board at launch.
+
+**Menus (round 27).** The menus stand on the client's still illustrations (`art/ui/scene-*.webp`, originals in
+`assets-src/ui2/`). Behind the title, the rider choice and the charity screen the start scene's demo world still runs,
+unseen under the picture (10 draws a second, as before Version 33), so its strips, props and obstacles are made before the
+ride: it opens on its scenery, without a stall at its first hazards. Nothing runs behind how to play and the leaderboard. Plaques, buttons, cards, the tray and the footer are the client's SVGs
+in `art/ui/` (sliced with CSS `border-image`, so a plaque takes text of any length: only its middle stretches). Type:
+Rubik from Google Fonts. `showRoleLine: false` in `config.js` hides the role line on the rider's nameplate.
+
+**Scene art at the start (round 27).** The start scene's files are asked for first; nothing of another scene goes out
+until each of them has loaded or failed (at most 10 s). A layer with delivered art never shows its procedural stand-in
+while the art is on its way: the sky and the snow show, and the art fades in over 0.4 s once it is in (the same at a scene
+change when the next scene is not in yet). The painters remain for art that fails to load.
+
 ## Project layout
 
 | Path | What it is |
@@ -357,9 +382,10 @@ The game picks a backend at runtime:
 
 REST contract:
 
-- `GET /api/scores?limit=100` → `{ "scores": [{ "id", "nick", "rider", "charity", "best", "hearts", "dist", "at" }] }`, best first, one row per player.
+- `GET /api/scores?limit=100` → `{ "scores": [{ "id", "nick", "rider", "charity", "best", "hearts", "heartPts", "dist", "at" }] }`, best first, one row per player (`heartPts` is `null` for entries from before Version 33).
   `id` is a public hash of the player id; the private player id is never returned.
-- `POST /api/scores` with `{ "playerId", "nick", "rider", "charity", "score", "hearts", "dist" }` → `{ "ok": true, "id", "best", "rank" }`.
+- `POST /api/scores` with `{ "playerId", "nick", "rider", "charity", "score", "hearts", "heartPts", "dist" }` → `{ "ok": true, "id", "best", "rank" }`.
+  `heartPts` (optional, Version 33: the run's heart points) must lie between 5 and 25 points per heart and not above the score.
   The server keeps the best run per player; `dist` (integer metres, 0–1,000,000) is stored with that best run and drives the rival flags. It checks that `rider` and `charity` exist in `lib/ids.json`, trims the
   nickname to 24 characters without control characters, accepts integer scores up to 5,000,000, caps request bodies at
   2 KB and rate-limits each IP (12 posts and 120 reads per minute).

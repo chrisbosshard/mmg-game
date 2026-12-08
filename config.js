@@ -14,7 +14,8 @@
  *   look.beard       null | full | short | stubble | moustache
  *   look.beardColor  CSS colour (defaults to hair colour)
  *   look.jacket / pants / board / scarf   CSS colours
- * charities   id, name, one-line blurb, colour.
+ * charities   id, name, one-line blurb, colour, icon (mountain | leaves | heart: the card's
+ *             picture on the charity screen; [M3-Q]).
  * donation    pot: null (percentages only) or a number (shows amounts);
  *             split: percentages for rank 1, 2, 3 ...; currency label.
  * strings     UI text.
@@ -85,9 +86,9 @@ window.GAME_CONFIG = (function () {
     ],
 
     charities: [
-      { id: 'charity-a', name: 'Charity A', blurb: 'Placeholder: one line on what this charity does.', color: '#f2a65a' },
-      { id: 'charity-b', name: 'Charity B', blurb: 'Placeholder: one line on what this charity does.', color: '#8fc6e8' },
-      { id: 'charity-c', name: 'Charity C', blurb: 'Placeholder: one line on what this charity does.', color: '#e58fb0' }
+      { id: 'charity-a', name: 'Charity A', blurb: 'Placeholder: one line on what this charity does.', color: '#f2a65a', icon: 'mountain' },
+      { id: 'charity-b', name: 'Charity B', blurb: 'Placeholder: one line on what this charity does.', color: '#8fc6e8', icon: 'leaves' },
+      { id: 'charity-c', name: 'Charity C', blurb: 'Placeholder: one line on what this charity does.', color: '#e58fb0', icon: 'heart' }
     ],
 
     // Shared leaderboard over HTTP (see README). '' = Artifact db or this device only.
@@ -109,6 +110,8 @@ window.GAME_CONFIG = (function () {
     // "Start in" picker on the charity screen and the game-over card (for reviewing scenes). A chosen scene comes first, the rest
     // of biomeOrder (if it lists more than one scene) follows it. Set to false before launch if every ride should open in the first biomeOrder scene.
     chooseStartBiome: true,
+    // [M3-Q] the rider's role (job title) as a small second line on the nameplate of the rider choice; false hides it
+    showRoleLine: true,
 
     // Art manifest per biome (see art/README.md). Layers are listed back to front.
     //   src      image strip (PNG/WebP with alpha, content tapering or cut at the ends), '' = procedural
@@ -394,9 +397,9 @@ window.GAME_CONFIG = (function () {
       play: 'Play',
       leaderboard: 'Leaderboard',
       chooseRider: 'Choose your rider',
-      confirmRider: 'Ride as {name}',
-      chooseCharity: 'Who are you riding for?',
-      nickLabel: 'Your name on the leaderboard',
+      confirmRider: 'Continue',
+      chooseCharity: 'Ride for a cause',
+      nickLabel: 'Leaderboard name',
       nickPlaceholder: 'e.g. Alex from Finance',
       startRide: 'Start riding',
       howTo: 'Hold Space to race, let go to jump. ← brakes (and cancels the jump). In the air: ← → flip, ↓ grab. Tab freezes, Esc pauses.',
@@ -410,6 +413,9 @@ window.GAME_CONFIG = (function () {
       donationRule: 'Each player counts once with their best run. The charities of the top 3 players share the pot.',
       newRecord: 'New record!',
       personalBest: 'Personal best',
+      howToTitle: 'How to play',
+      gaugeHint: 'Tricks fill the gauge under the multiplier: the higher it goes, the more every heart is worth.',
+      heartsLevel: 'Hearts ×{n}',
       footer: 'MMG · Zurich · Christmas charity ride'
     }
   };

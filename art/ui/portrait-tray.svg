@@ -1,0 +1,10 @@
+<svg width="1536" height="246" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1536 246">
+  <title>Blaugrüne Unterlage für zwei Reihen Porträts</title>
+  <defs><linearGradient id="teal" x2="0" y2="1" gradientUnits="objectBoundingBox">
+  <stop stop-color="#b2ccce"/><stop offset="1" stop-color="#7aabb3"/>
+</linearGradient>
+  </defs>
+<path d="M11 23Q18 12 36 12H1500Q1525 12 1526 34V222Q1526 237 1510 237H24Q10 237 10 222Z" fill="#453c46" transform="translate(0 6)" opacity=".10"/>
+<path d="M11 23Q18 12 36 12H1500Q1525 12 1526 34V222Q1526 237 1510 237H24Q10 237 10 222Z" fill="#453c46" transform="translate(0 2)" opacity=".25"/>
+<path d="M11 23Q18 12 36 12H1500Q1525 12 1526 34V222Q1526 237 1510 237H24Q10 237 10 222Z" fill="url(#teal)" /><path d="M14 32Q14 15 37 16H1494Q1513 16 1520 24C1366 31 1256 24 1134 25C660 32 385 25 141 28C81 29 42 26 14 32Z" fill="#c6dcda" opacity=".73"/>
+</svg>

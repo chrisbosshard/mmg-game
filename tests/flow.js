@@ -126,7 +126,7 @@ const visibleScreen = (p) => p.evaluate(() => [...document.querySelectorAll('.sc
   assert.match(await p.textContent('#ttlRecord'), /Real Name From Profile/);
   await p.click('#btnPlay'); await p.click('#btnRider'); await p.click('.charity >> nth=0'); await p.fill('#nick', 'Me Myself'); await p.click('#btnStart'); await p.waitForTimeout(800); await crashNow(p, 'key'); await waitOver(p); await p.waitForTimeout(500);
   const writes = await p.evaluate(() => window.__writes); assert.strictEqual(writes.length, 1); assert.strictEqual(writes[0][0], 'u_me');
-  assert.deepStrictEqual(Object.keys(writes[0][1]).sort(), ['at', 'best', 'charity', 'dist', 'hearts', 'nick', 'rider']);
+  assert.deepStrictEqual(Object.keys(writes[0][1]).sort(), ['at', 'best', 'charity', 'dist', 'heartPts', 'hearts', 'nick', 'rider']); // [M3-N] heartPts added
   await p.click('#btnOverBoard'); await p.waitForTimeout(200);
   const names = await p.$$eval('#boardList .pn', (ns) => ns.map((n) => n.textContent));
   console.log('shared board names', JSON.stringify(names), 'api requests', apiReqs.length);

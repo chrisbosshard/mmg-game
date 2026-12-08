@@ -1,0 +1,8 @@
+<svg width="82" height="82" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 82 82">
+  <title>Pause-Button ohne Icon</title>
+  <defs><linearGradient id="cream" x2="0" y2="1" gradientUnits="objectBoundingBox">
+  <stop stop-color="#fff1df"/><stop offset="0.55" stop-color="#f5e4d0"/><stop offset="1" stop-color="#e9cfb5"/>
+</linearGradient>
+  </defs>
+<rect x="7" y="12" width="68" height="65" rx="18" fill="#5b4448" opacity=".26"/><rect x="6" y="7" width="69" height="64" rx="17" fill="#c2a68c" /><rect x="6" y="5" width="69" height="62" rx="17" fill="url(#cream)" stroke="#fff7e9" stroke-width="2"/><path d="M13 22C16 12 23 9 37 9H56C63 10 68 14 70 19C60 15 51 14 41 15C30 15 21 14 13 22Z" fill="#fffaf1" opacity=".55"/>
+</svg>

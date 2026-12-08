@@ -200,5 +200,21 @@ const PORT = 8520; const GAME_SECONDS = Number(process.env.SECONDS || 300);
       console.log(`ok Barcelona city rows ${w}x${h}: ` + report.join('; ')); rowsCfg.forEach((L) => { delete L.mean; });
     }
   }
+  // [M3-E] slow art: the start scene's files arrive 3 s late, every other scene's 25 s late. No stand-in (procedural painter)
+  // is ever drawn for a layer with delivered art: the layers wait (sky and snow only) and fade in; the next scene, not in
+  // when the ride reaches it, is handled the same way. (Version 32 drew the painters meanwhile.)
+  {
+    const fs2 = await openGame(b, PORT, { debug: { autopilot: 'safe', timeScale: 4, startBiome: 'alps', seed: 7 }, viewport: { width: 1280, height: 720 } });
+    const late = new Map(); const asked = []; fs2.page.on('request', (rq) => { const m = rq.url().match(/\/art\/([a-z]+)\//); if (m && m[1] !== 'riders' && m[1] !== 'ui') asked.push([m[1], Date.now()]); });
+    await fs2.ctx.route(/\/art\/(zurich|alps|caverns|oslo|tundra|birch|vienna|gorge|barcelona|volcanic)\//, async (r) => { const sc0 = r.request().url().match(/\/art\/([a-z]+)\//)[1]; late.set(sc0, (late.get(sc0) || 0) + 1); await new Promise((res) => setTimeout(res, sc0 === 'alps' ? 3000 : 25000)); try { await r.continue(); } catch (e) { /* page gone */ } });
+    await fs2.page.reload(); await fs2.page.waitForTimeout(300); await startRide(fs2.page); await fs2.page.waitForTimeout(1200);
+    const a1 = await st(fs2.page); assert.ok(a1.artWaits > 0, 'the layers waited for their art: ' + a1.artWaits); assert.strictEqual(a1.standIns, 0, 'no stand-in drawn while the start scene art is on its way');
+    const t0 = Date.now(); let a2; while (Date.now() - t0 < 60000) { await fs2.page.waitForTimeout(1000); a2 = await st(fs2.page); if (a2.screen === 'over') { await fs2.page.click('#btnAgain'); } if (a2.biomesDone >= 1 && a2.blend == null) break; }
+    assert.strictEqual(a2.standIns, 0, 'no stand-in drawn at the scene change either (next scene not in yet): ' + JSON.stringify({ waits: a2.artWaits, biome: a2.biome }));
+    const firstOther = asked.find((q) => q[0] !== 'alps'); const lastAlps = asked.filter((q) => q[0] === 'alps').pop();
+    const firstAlps = asked.find((q) => q[0] === 'alps'); assert.ok(lastAlps && (!firstOther || firstOther[1] - firstAlps[1] >= 2800), 'nothing of another scene asked for before the start scene\'s files are in (3 s late): ' + (firstOther ? firstOther[1] - firstAlps[1] : 'none') + ' ms');
+    console.log(`ok slow art: layers waited ${a2.artWaits} draws, stand-ins 0, reached ${a2.biome} after ${a2.biomesDone} scene change(s); requests per scene ${JSON.stringify(Object.fromEntries(late))}`);
+    await fs2.ctx.close();
+  }
   await b.close(); srv.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

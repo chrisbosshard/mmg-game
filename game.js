@@ -53,9 +53,10 @@ const RIDER_BY_ID = Object.create(null); ROSTER.forEach((r) => { RIDER_BY_ID[r.i
 const CHARITIES = [];
 (Array.isArray(CFG.charities) ? CFG.charities : []).forEach((c) => {
   if (!c || !isStr(c.id) || !c.id || CHARITIES.some((x) => x.id === c.id)) return;
-  CHARITIES.push({ id: c.id.slice(0, 64), name: cleanText(c.name, 60) || c.id, blurb: cleanText(c.blurb, 160), color: color(c.color, '#ff8a1f') });
+  const icons = ['mountain', 'leaves', 'heart']; // [M3-Q] the card's picture (art/ui/icon-*.svg); by position when not given
+  CHARITIES.push({ id: c.id.slice(0, 64), name: cleanText(c.name, 60) || c.id, blurb: cleanText(c.blurb, 160), color: color(c.color, '#ff8a1f'), icon: icons.includes(c.icon) ? c.icon : icons[CHARITIES.length % 3] });
 });
-if (!CHARITIES.length) CHARITIES.push({ id: 'charity', name: 'Our charity', blurb: '', color: '#ff8a1f' });
+if (!CHARITIES.length) CHARITIES.push({ id: 'charity', name: 'Our charity', blurb: '', color: '#ff8a1f', icon: 'heart' });
 const CHARITY_BY_ID = Object.create(null); CHARITIES.forEach((c) => { CHARITY_BY_ID[c.id] = c; });
 
 const DON = (CFG.donation && typeof CFG.donation === 'object') ? CFG.donation : {};
@@ -68,13 +69,14 @@ if (!DONATION.split.length) DONATION.split = [50, 30, 20];
 
 const STR_DEFAULTS = {
   title: 'MMG Charity Ride', tagline: 'Ride for a good cause this Christmas.', play: 'Play', leaderboard: 'Leaderboard',
-  chooseRider: 'Choose your rider', confirmRider: 'Ride as {name}', chooseCharity: 'Who are you riding for?',
-  nickLabel: 'Your name on the leaderboard', nickPlaceholder: 'Your name', startRide: 'Start riding',
+  chooseRider: 'Choose your rider', confirmRider: 'Continue', chooseCharity: 'Ride for a cause', // [M3-Q] the mockup's words
+  nickLabel: 'Leaderboard name', nickPlaceholder: 'Your name', startRide: 'Start riding',
   howTo: 'Hold Space to race, let go to jump. ← brakes (and cancels the jump). In the air: ← → flip, ↓ grab. Tab freezes, Esc pauses.',
   howToTouch: 'Hold the screen to race, let go to jump. Hold the brake button (bottom left) to slow down; in the air it flips, a tap grabs.',
   rideAgain: 'Ride again', changeRider: 'Change rider', back: 'Back', sharedBoard: 'Shared board', localBoard: 'This device only',
   donationTitle: 'Donation split', donationRule: 'Each player counts once with their best run. The charities of the top 3 players share the pot.',
-  newRecord: 'New record!', personalBest: 'Personal best', footer: ''
+  newRecord: 'New record!', personalBest: 'Personal best', footer: '',
+  howToTitle: 'How to play', gaugeHint: 'Tricks fill the gauge under the multiplier: the higher it goes, the more every heart is worth.', heartsLevel: 'Hearts ×{n}' // [M3-Q] [M3-N]
 };
 const S = Object.assign({}, STR_DEFAULTS);
 if (CFG.strings && typeof CFG.strings === 'object') for (const k in STR_DEFAULTS) if (isStr(CFG.strings[k])) S[k] = cleanText(CFG.strings[k], 300);
@@ -213,7 +215,8 @@ function sanitizeEntry(id, d) {
     rider: isStr(d.rider) && RIDER_BY_ID[d.rider] ? d.rider : null,
     charity: isStr(d.charity) && CHARITY_BY_ID[d.charity] ? d.charity : null,
     nick: cleanText(d.nick, 24), hearts: clampInt(d.hearts, 0, 100000), at: clampInt(d.at, 0, 4102444800000),
-    dist: Number.isInteger(Number(d.dist)) && Number(d.dist) > 0 && Number(d.dist) <= MAX_DIST ? Number(d.dist) : 0
+    dist: Number.isInteger(Number(d.dist)) && Number(d.dist) > 0 && Number(d.dist) <= MAX_DIST ? Number(d.dist) : 0,
+    heartPts: d.heartPts != null && Number.isFinite(Number(d.heartPts)) ? clampInt(d.heartPts, 0, clampInt(d.hearts, 0, 100000) * 25) : null // [M3-N] 5-25 per heart (Version 33); null before
   };
 }
 const byBest = (a, b) => (b.best - a.best) || (a.at - b.at);
@@ -241,7 +244,7 @@ const Board = {
   localSubmit(run) {
     const list = this.localLoad(); const id = this.localKey(run.nick); const cur = list.find((e) => e.id === id);
     if (cur && cur.best >= run.score) return { prevBest: cur.best };
-    const e = { id, best: run.score, rider: run.rider, charity: run.charity, nick: run.nick, hearts: run.hearts, at: Date.now(), dist: run.dist };
+    const e = { id, best: run.score, rider: run.rider, charity: run.charity, nick: run.nick, hearts: run.hearts, heartPts: run.heartPts, at: Date.now(), dist: run.dist };
     const next = list.filter((x) => x.id !== id); next.push(e); next.sort(byBest); this.localSave(next);
     return { prevBest: cur ? cur.best : 0 };
   },
@@ -320,7 +323,7 @@ const Board = {
     const prevBest = this.restBest;
     if (run.score <= prevBest) return { prevBest };
     try {
-      const o = await this.fetchJson('/scores', { method: 'POST', body: JSON.stringify({ playerId: this.playerId(), nick: run.nick, rider: run.rider, charity: run.charity, score: run.score, hearts: run.hearts, dist: run.dist }) });
+      const o = await this.fetchJson('/scores', { method: 'POST', body: JSON.stringify({ playerId: this.playerId(), nick: run.nick, rider: run.rider, charity: run.charity, score: run.score, hearts: run.hearts, heartPts: run.heartPts, dist: run.dist }) }); // [M3-N] heartPts
       if (!o || o.ok !== true) throw new Error('rejected');
       if (isStr(o.id) && o.id.length <= 200) { this.restPublicId = o.id; lsSet('mmgride.rest.pubid', o.id); }
       const best = clampInt(o.best, 0, MAX_SCORE); this.restBest = Math.max(best, run.score); lsSet('mmgride.rest.best', String(this.restBest));
@@ -387,7 +390,7 @@ const Board = {
     const prevBest = this.sharedBest;
     if (this.readOnly || !this.myId) return { prevBest, saved: false, note: 'Saved on this device only: this board is view-only for you.' };
     if (run.score <= prevBest) return { prevBest };
-    const body = { best: run.score, rider: run.rider, charity: run.charity, nick: cleanText(run.nick, 24), hearts: run.hearts, dist: run.dist, at: Date.now() };
+    const body = { best: run.score, rider: run.rider, charity: run.charity, nick: cleanText(run.nick, 24), hearts: run.hearts, heartPts: run.heartPts, dist: run.dist, at: Date.now() }; // [M3-N] heartPts
     const ref = this.db.collection('scores').doc(this.myId);
     for (let attempt = 0; attempt < 2; attempt++) {
       try { await ref.set(body); this.sharedBest = run.score; return { prevBest, saved: true }; }
@@ -986,10 +989,34 @@ const Art = {
   track: null, // while a world drawing is recorded (wlDraw): the sources it asks about
   recent: [], // the scenes asked for last (the current one and the next): the backdrop scales their strips ahead of time
   // hazard drawings of every biome are small sheets: fetched at boot, so their widths (hitboxes) are known when a world is built
-  preloadProps() { BIOME_DEFS.forEach((b) => { for (const k in b.props) [].concat(b.props[k]).forEach((x) => this.load(x)); }); },
+  // [M3-E] (after the start scene's art: see prime)
+  preloadProps() { if (this.held(() => this.preloadProps())) return; BIOME_DEFS.forEach((b) => { for (const k in b.props) [].concat(b.props[k]).forEach((x) => this.load(x)); }); },
+  /* [M3-E] the start scene first: prime(id) asks for that scene's files (layers, foreground, hazard drawings) at once; every
+     other request (the next scene, the other scenes' hazard drawings) waits until each of them has loaded or failed, then
+     goes out in the order it was made. A later prime (the start region changed on the menu) takes over at once. A file that
+     never answers holds the rest for at most GATE_MS. Each file is asked for once (sheets of groups included: see sheet). */
+  primary: null, gateSrcs: null, waiting: [], gateT: 0,
+  prime(id) {
+    if (!BIOME[id] || this.primary === id) return; this.primary = id; const b = BIOME[id]; const srcs = new Set();
+    b.layers.forEach((L) => L.srcs.forEach((x) => x && srcs.add(x))); b.foreground.forEach((L) => L.srcs.forEach((x) => x && srcs.add(x))); for (const k in b.props) [].concat(b.props[k]).forEach((x) => x && srcs.add(x));
+    this.gateSrcs = srcs; this.stats.primed = id; this.doRequest(id);
+    clearTimeout(this.gateT); this.gateT = setTimeout(() => this.open(true), Art.GATE_MS); this.check();
+  },
+  held(fn) { if (!this.gateSrcs) return false; this.waiting.push(fn); return true; },
+  check() { if (!this.gateSrcs) return; for (const x of this.gateSrcs) { const r = this.imgs.get(x); if (!r || !(r.ok || r.failed)) return; } this.open(false); },
+  open(timedOut) {
+    if (!this.gateSrcs) return; this.gateSrcs = null; clearTimeout(this.gateT); if (timedOut) this.stats.gateTimeout = true; this.stats.gateOpenAt = Math.round(performance.now());
+    const q = this.waiting; this.waiting = []; for (const fn of q) fn();
+  },
+  sheets: new Map(), // [M3-E] an SVG sheet's text, fetched once for all of its groups
+  sheet(url) { let p = this.sheets.get(url); if (!p) { p = fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }); this.sheets.set(url, p); } return p; },
   imgs: new Map(), // src -> { img, ok, failed, scaled: Map(key -> canvas), pending: Set, warm, blob (bitmaps: the fetched file), want, grid, v (counts its changes) }
   stats: { requested: 0, loaded: 0, failed: 0, scaled: 0, drawn: 0 },
   requestBiome(id) {
+    if (id !== this.primary && this.held(() => this.requestBiome(id))) return; // [M3-E] after the start scene's files
+    this.doRequest(id);
+  },
+  doRequest(id) {
     const b = BIOME[id]; if (!b) return;
     this.recent = this.recent.filter((q) => q !== id); this.recent.push(id); if (this.recent.length > 2) this.recent.shift();
     b.layers.forEach((L) => { L.srcs.forEach((x) => this.load(x, false, { warm: !!(L.reflect || L.glow), open: L.mode === 'once' })); });
@@ -1002,8 +1029,8 @@ const Art = {
     const rec = { img: new Image(), ok: false, failed: false, scaled: new Map(), pending: new Set(), warm: null, svg: /\.svg(#|$)/i.test(src), want: Object.assign({}, want), v: 0, blob: null, grid: null };
     this.imgs.set(src, rec); this.stats.requested++;
     rec.img.decoding = 'async';
-    const fail = () => { if (!rec.failed) { rec.failed = true; this.stats.failed++; rec.v++; } };
-    const ready = () => { rec.ok = true; this.stats.loaded++; rec.v++; };
+    const fail = () => { if (!rec.failed) { rec.failed = true; this.stats.failed++; rec.v++; } this.check(); };
+    const ready = () => { rec.ok = true; this.stats.loaded++; rec.v++; this.check(); };
     const prep = () => {
       let p;
       try { p = this.bmp ? Promise.all([rec.want.grid ? this.mkGrid(rec) : null, rec.want.warm ? this.mkWarm(rec) : null]) : typeof rec.img.decode === 'function' ? rec.img.decode() : Promise.resolve(); } catch (e) { p = Promise.resolve(); }
@@ -1025,7 +1052,7 @@ const Art = {
     const hash = src.indexOf('#'); const canFetch = typeof fetch === 'function' && typeof URL.createObjectURL === 'function';
     if (hash > 0) { // one group of an SVG sheet, cropped to its outline
       if (!canFetch) { fail(); return; }
-      fetch(src.slice(0, hash)).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })
+      this.sheet(src.slice(0, hash))
         .then((t) => { const g = svgGroup(t, src.slice(hash + 1)); if (!g) throw new Error('no group'); rec.aspect = g.aspect; rec.vb = g.vb; rec.v++; rec.img.src = URL.createObjectURL(new Blob([g.svg], { type: 'image/svg+xml' })); })
         .catch(fail);
     } else if (rec.svg && canFetch && (smooth || this.bmp)) { // (round 26: every vector is fetched as text, to see whether it has a size of its own)
@@ -1123,6 +1150,7 @@ const Art = {
   failed(src) { if (this.track && src) this.track.add(src); const rec = src ? this.imgs.get(src) : null; return !!(rec && rec.failed); }
 };
 
+Art.GATE_MS = 10000;
 if (typeof window !== 'undefined') { Art.selfCheck(); setTimeout(() => Art.preloadProps(), 0); }
 
 /* ---- src/50-world.js ---- */
@@ -2775,7 +2803,7 @@ function drawSkiJump(st, P, t) {
   // the take-off table's edge, and the K-line across the landing hill (red: the Pro one; blue: the easy one)
   ctx.fillStyle = RIDE; ctx.fillRect(e.x - 4, e.y - 2, 6, 22);
   if (st.k) { const k = st.k; const ky = w.ry(k); ctx.save(); ctx.translate(k, ky); ctx.rotate(Math.atan(w.slope(k))); ctx.fillStyle = st.hard ? 'rgba(220,60,50,0.85)' : 'rgba(60,110,210,0.8)'; ctx.fillRect(-4, -3, 8, 12); ctx.restore();
-    ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : 'rgb(52,96,190)'; ctx.fillRect(k - 2, ky - 56, 4, 56); ctx.fillRect(k - 2, ky - 58, 26, 18); ctx.fillStyle = '#fff'; ctx.font = "500 14px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', k + 11, ky - 49); }
+    ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : 'rgb(52,96,190)'; ctx.fillRect(k - 2, ky - 56, 4, 56); ctx.fillRect(k - 2, ky - 58, 26, 18); ctx.fillStyle = '#fff'; ctx.font = "700 14px Rubik, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', k + 11, ky - 49); }
 }
 function drawShip(st, P, t) {
   const w = world; const L = st.line; const hull = rgbStr(mixRgb([70, 58, 62], P.deep, 0.35)); const hullHi = rgbStr(mixRgb([150, 64, 56], P.dark, 0.3)); const wood = rgbStr(mixRgb([150, 116, 86], P.mid, 0.3)); const mast = rgbStr(mixRgb([110, 84, 64], P.deep, 0.3));
@@ -2938,9 +2966,9 @@ function rampLanding(r) {
   if (st && !st.metCounted) { st.metCounted = true; const mb = run.stats.metBy || (run.stats.metBy = {}); mb[st.id] = (mb[st.id] || 0) + 1; } // (round 23) big jumps flown, per run
   if (st) run.stats.rampLast = { id: st.id, air: +r.airT.toFixed(2), need: +st.air.toFixed(2), jumped: !!r.jumped, v: Math.round(r.preS || 0), x: Math.round(r.x - st.lipX), k: km };
   if (st && km != null) { const ok = km >= (st.hard ? 0 : -15); const b2 = ok ? SCORE.struct * (st.hard ? 2 : 1) + Math.max(0, km) * 2 : 0; const nm2 = 'K' + (km >= 0 ? '+' : '\u2212') + Math.abs(km) + ' m \u00b7 ' + r.airT.toFixed(1) + ' s';
-    if (ok) { run.stats.structs.skiHill = (run.stats.structs.skiHill || 0) + 1; addChain(b2, (st.hard ? 'Pro ski jump ' : 'Ski jump ') + nm2); } callout((ok && st.hard ? 'Pro ' : '') + nm2, b2); return; }
+    if (ok) { run.stats.structs.skiHill = (run.stats.structs.skiHill || 0) + 1; addChain(b2, (st.hard ? 'Pro ski jump ' : 'Ski jump ') + nm2, 'struct'); } callout((ok && st.hard ? 'Pro ' : '') + nm2, b2); return; }
   if (!st || r.airT < st.air) return; const b = SCORE.struct * (st.hard ? 2 : 1); const nm = (st.hard ? 'Pro huge ramp ' : 'Huge ramp ') + r.airT.toFixed(1) + ' s';
-  run.stats.structs.megaRamp = (run.stats.structs.megaRamp || 0) + 1; run.stats.rampAir = Math.max(run.stats.rampAir || 0, +r.airT.toFixed(2)); addChain(b, nm); callout(nm, b);
+  run.stats.structs.megaRamp = (run.stats.structs.megaRamp || 0) + 1; run.stats.rampAir = Math.max(run.stats.rampAir || 0, +r.airT.toFixed(2)); addChain(b, nm, 'struct'); callout(nm, b);
 }
 // (round 23) the Oslo hill, drawn in code: the in-run stands on a steel lattice tower above a hillside far below (the space
 // under the in-run is painted as distance, the tower's legs and braces in front of it), a start hut at the top, the
@@ -2969,7 +2997,7 @@ function rampPosts(st) {
   return (st.posts = out);
 }
 function drawRampBack(st, P, t) {
-  const steel = backTone(P, st.style === 'oslo' ? mixRgb([70, 86, 104], P.deep, 0.35) : mixRgb(P.deep, P.dark, 0.4), 0.3); const F = "px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const steel = backTone(P, st.style === 'oslo' ? mixRgb([70, 86, 104], P.deep, 0.35) : mixRgb(P.deep, P.dark, 0.4), 0.3); const F = "px Rubik, 'Segoe UI', Arial, system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const p of rampPosts(st)) {
     const foot = p.gy + POST_FOOT;
     switch (p.kind) {
@@ -3807,6 +3835,9 @@ const App = {
 // the start scene chosen on the menu (config chooseStartBiome); '' = the normal opening
 const START_PICK = CFG.chooseStartBiome !== false;
 if (START_PICK) { const sb = lsGet('mmgride.start') || ''; if (BIOME[sb]) App.startBiome = sb; }
+// [M3-E] the scene the ride will start in: its art is asked for first, before anything of another scene (Art.prime)
+const startScene = () => (BIOME[DBG.startBiome] ? DBG.startBiome : START_PICK && BIOME[App.startBiome] ? App.startBiome : BIOME_ORDER[0]);
+Art.prime(startScene());
 (function restoreLast() {
   try { const o = JSON.parse(lsGet('mmgride.last') || 'null'); if (o) { const i = ROSTER.findIndex((r) => r.id === o.rider); if (i >= 0) App.riderIdx = i; if (CHARITY_BY_ID[o.charity]) App.charityId = o.charity; } } catch (e) { /* ignore */ }
 })();
@@ -3841,7 +3872,8 @@ function newRider(x, y, look) {
 }
 function resetWorld(look, isDemo) {
   const menuPick = !isDemo && !BIOME[DBG.startBiome] && START_PICK && BIOME[App.startBiome];
-  const first = !isDemo && BIOME[DBG.startBiome] ? DBG.startBiome : menuPick ? App.startBiome : BIOME_ORDER[0];
+  const demoFirst = startScene(); // [M3-E] the menus' (unseen) demo world is the scene the ride will start in, so its art is the art asked for first
+  const first = isDemo ? demoFirst : BIOME[DBG.startBiome] ? DBG.startBiome : menuPick ? App.startBiome : BIOME_ORDER[0];
   world = new World(!isDemo && Number(DBG.seed) > 0 ? Number(DBG.seed) | 0 : (Math.random() * 1e9) | 0, 0, first, !!menuPick);
   world.gen(6500);
   R = newRider(0, world.ground(0), look);
@@ -3853,13 +3885,15 @@ function resetWorld(look, isDemo) {
   run = {
     t: 0, startX: 0, maxX: 0, hearts: 0, heartPts: 0, tricks: 0, distPts: 0, lastM: 0, flipsTotal: 0, score: 0, metres: 0,
     recordBest: 0, recordName: '', celebrated: false, pbShown: false, myBest: 0, over: false,
-    seg: world.segAt(0), biomesDone: 0, chain: { pts: 0, n: 0, items: [] }, chainShowT: 0, callout: null,
+    seg: world.segAt(0), biomesDone: 0, chain: { pts: 0, n: 0, items: [], g: 0, cats: new Set() }, chainShowT: 0, callout: null,
+    lv: 1, gauge: 0, gaugeT: 0, // [M3-N] the hearts multiplier and its gauge
     flags: [], lastControlT: 0,
     stats: { biomes: [first], biomeT: { [first]: 0 }, connectors: [], loops: 0, banks: 0, banked: 0, chainsLost: 0, flagsPassed: 0, nearMisses: 0,
       flips: 0, grabs: 0, grabFlips: 0, grinds: 0, grindKinds: {}, iceBreaks: 0, iceRuns: 0, steamLifts: 0, kickers: 0, cliffDrops: 0, gapsCleared: {}, smashes: 0,
       upgrades: {}, effects: { magnet: 0, shield: 0 },
       unfair: [], boosts: 0, hazardsMet: 0, hazardsPassed: 0, bigAirs: 0, bestAir: 0, firstLoopT: null,
-      hops: {}, hopsBest: {}, geysers: 0, geyserRise: 0, springRise: 0, geyserChain: 0, structs: {}, ropeSprings: 0, chalSeen: {} }
+      hops: {}, hopsBest: {}, geysers: 0, geyserRise: 0, springRise: 0, geyserChain: 0, structs: {}, ropeSprings: 0, chalSeen: {},
+      lvT: [0, 0, 0, 0, 0], lvMax: 1, heartsAt: [0, 0, 0, 0, 0] } // [M3-N] time and hearts per multiplier level
   };
   Ctl.down = false; Ctl.holdT = 0; Ctl.origin = null; Ctl.rot = 0; Pilot.rot = 0; Pilot.grab = false; Pilot.brake = false; Ctl.cancel = false; Ctl.brakeWas = false;
   Pilot.down = false; Pilot.plan = null; Pilot.tapLeft = 0; Pilot.holdUntil = null; Pilot.target = null;
@@ -3871,22 +3905,56 @@ const multText = (m) => '×' + (Math.round(m * 100) / 100);
 const upKind = () => (R && R.up ? R.up.kind : null);
 
 /* ---------------- combo chain ---------------- */
-function addChain(pts, label) {
+// [M3-N] addChain(pts, label, cat): cat names the kind of trick (one string or a list) for the hearts multiplier's gauge;
+// items without one (Clean, Gap, Close call, Cliff drop, Thin ice, Smash, Deflect, Heart arc) score but never fill the gauge
+function addChain(pts, label, cat) {
   if (demo || pts <= 0) return;
   const c = run.chain; c.pts += pts; c.n++; c.items.push(label); run.chainShowT = 0;
+  if (cat) { c.g += pts; if (typeof cat === 'string') c.cats.add(cat); else for (const k of cat) c.cats.add(k); }
   Sound.chain(c.n);
 }
+function clearChain(c) { c.pts = 0; c.n = 0; c.items.length = 0; c.g = 0; c.cats.clear(); }
 function bankChain(x, y) {
-  const c = run.chain; if (demo || c.pts <= 0) { c.pts = 0; c.n = 0; c.items.length = 0; return; }
+  const c = run.chain; if (demo || c.pts <= 0) { clearChain(c); return; }
   const m = biomeMult(); const got = Math.round(c.pts * m);
   run.tricks += got; run.stats.banks++; run.stats.banked += got;
   popup('+' + fmt(got) + (m > 1 ? '  (' + c.pts + ' ' + multText(m) + ')' : ''), x + 30, y + 46, '#ffcf5a', 1.0);
-  c.pts = 0; c.n = 0; c.items.length = 0;
+  if (c.g > 0) gaugeAdd(c.g * (1 + GAUGE.vary * (Math.min(GAUGE.varyMax, c.cats.size) - 1))); // [M3-N] the chain's trick points before the scene multiplier, more for more different tricks
+  clearChain(c);
 }
 function loseChain(reason, x, y) {
-  const c = run.chain; if (c.pts > 0 && !demo) { run.stats.chainsLost++; popup(reason + ': chain lost', x, y - 96, '#ff9fb5'); }
-  c.pts = 0; c.n = 0; c.items.length = 0;
+  const c = run.chain; if (c.pts > 0 && !demo) { run.stats.chainsLost++; popup(reason + ': chain lost', x, y - 96, '#ff9fb5'); if (c.g > 0) gaugeLose(); }
+  clearChain(c);
 }
+/* [M3-N] the hearts multiplier: levels x1..x5; a heart is worth SCORE.heart x the level when it is taken. The gauge of the
+   level fills with the trick points of every chain landed clean (before the scene multiplier; a chain of different tricks
+   fills more); full = the next level, each level needs more. On the snow with nothing going on it drains (faster at higher
+   levels); empty = one level down, the gauge restarting part-filled (never straight to x1). A lost chain costs gauge, not
+   a level. A plain jump fills nothing (Clean and Gap are not tricks). The scene multiplier for tricks is unchanged. */
+// need: gauge points from x1 to x2, x2 to x3, ...; drain: points per second on the snow at x1..x5 (tuned with the bots, see the
+// balance tables of round 27: a newcomer stays near x1, a rider with a trick every few seconds holds x2-x3, only the
+// trickster autopilot reaches x5, for a small share of the time). config heartsGauge overrides (tests and tuning only)
+const GAUGE = Object.assign({ max: 5, need: [120, 200, 300, 420], drain: [4, 18, 35, 55, 80], vary: 0.35, varyMax: 4, dropFill: 0.5, lose: 0.25, idle: 0.6 }, (CFG.heartsGauge && typeof CFG.heartsGauge === 'object') ? CFG.heartsGauge : {});
+const gaugeSize = (lv) => GAUGE.need[Math.min(lv, GAUGE.max - 1) - 1];
+function gaugeAdd(p) {
+  if (demo || !run || !(p > 0)) return; const st = run.stats; st.gaugeIn = (st.gaugeIn || 0) + p;
+  run.gauge += p; run.gaugeT = run.t; let up = false;
+  while (run.lv < GAUGE.max && run.gauge >= gaugeSize(run.lv)) { run.gauge -= gaugeSize(run.lv); run.lv++; up = true; }
+  if (run.lv >= GAUGE.max) run.gauge = Math.min(run.gauge, gaugeSize(run.lv));
+  if (run.lv > st.lvMax) st.lvMax = run.lv;
+  if (up) { st.lvUps = (st.lvUps || 0) + 1; hudLevelUp(run.lv); }
+  gaugeHintOnce();
+}
+function gaugeLose() { if (!run) return; run.gauge = Math.max(0, run.gauge - gaugeSize(run.lv) * GAUGE.lose); }
+// the drain: only on the snow (not in the air, on a rail or in the loop) and after a short grace since the last fill
+function gaugeStep(r, dt) {
+  run.stats.lvT[run.lv - 1] += dt;
+  if (!r.grounded || r.att || r.crashed || run.t - (run.gaugeT || 0) < GAUGE.idle) return;
+  if (run.gauge <= 0 && run.lv === 1) return;
+  run.gauge -= GAUGE.drain[run.lv - 1] * dt;
+  if (run.gauge < 0) { if (run.lv > 1) { run.lv--; run.gauge = gaugeSize(run.lv) * GAUGE.dropFill; run.stats.lvDowns = (run.stats.lvDowns || 0) + 1; } else run.gauge = 0; }
+}
+const gaugeFill = () => (run ? clamp(run.gauge / gaugeSize(run.lv), 0, 1) : 0);
 // a trick callout near the rider: "Grab + Backflip ×2 +180"
 function callout(text, pts) {
   if (demo) return;
@@ -3968,8 +4036,8 @@ function jump(r, jv) {
   r.vx = sp * Math.cos(th) + ux * jv * 0.6; r.vy = Math.max(-world.vyCap(r.x), sp * Math.sin(th) + uy * jv); // (round 20: the huge ramp's lip throws higher)
   r.preS = sp; r.lipTh = null; r.grounded = false; r.att = null; r.buffer = 0; r.coyote = 0; r.airT = 0; r.rot = 0; r.rotF = 0; r.y -= 1; r.y0 = r.y; r.yTop = r.y; r.jumped = true;
   r.squash = -0.18; r.squashV = 0; if (!demo) Sound.jump();
-  if (pad && run) { run.stats.padJumps = (run.stats.padJumps || 0) + 1; const nm = pad.theme === 'crystal' ? 'Crystal spring' : 'Sandstone spring'; addChain(SCORE.pad, nm); callout(nm, SCORE.pad); }
-  if (spring && run) { const hv = sprHard ? 2 : 1; r.springAir = true; run.stats.ropeSprings++; addChain(SCORE.spring * hv, hv > 1 ? 'Pro rope spring' : 'Rope spring'); callout(hv > 1 ? 'Pro rope spring' : 'Rope spring', SCORE.spring * hv); }
+  if (pad && run) { run.stats.padJumps = (run.stats.padJumps || 0) + 1; const nm = pad.theme === 'crystal' ? 'Crystal spring' : 'Sandstone spring'; addChain(SCORE.pad, nm, 'spring'); callout(nm, SCORE.pad); }
+  if (spring && run) { const hv = sprHard ? 2 : 1; r.springAir = true; run.stats.ropeSprings++; addChain(SCORE.spring * hv, hv > 1 ? 'Pro rope spring' : 'Rope spring', 'spring'); callout(hv > 1 ? 'Pro rope spring' : 'Rope spring', SCORE.spring * hv); }
   for (let i = 0; i < 6 + jv / 100; i++) spawn(r.x, r.y, (Math.random() - 0.5) * 160, -Math.random() * 120, 0.5, 2 + Math.random() * 2, 'snow');
 }
 
@@ -3994,6 +4062,7 @@ function step(dt) {
   else airStep(r, dt, Ctl.down);
 
   if (!r.crashed) hazards(r, w, dt);
+  if (!demo) gaugeStep(r, dt); // [M3-N]
   collect(r, w); gatesStep(r, w); offSlope(r, w, dt);
   if (r.x > run.maxX) run.maxX = r.x;
   // biome tracking
@@ -4137,7 +4206,7 @@ function landingTricks(r, diff) {
     names.unshift('Big air ' + r.airT.toFixed(1) + ' s' + (ht >= 140 ? ' \u2191' + Math.round(ht / 70 * 10) / 10 + '\u00d7' : ''));
     run.stats.bigAirs++; run.stats.bestAir = Math.max(run.stats.bestAir, Math.round(r.airT * 10) / 10);
   }
-  if (pts > 0) { addChain(pts, names.join(' + ')); callout(names.join(' + '), pts); }
+  if (pts > 0) { const cats = []; if (grabs > 0) cats.push('grab'); if (back > 0) cats.push('backflip'); if (front > 0) cats.push('frontflip'); if (r.airT >= 1.0) cats.push('air'); addChain(pts, names.join(' + '), cats); callout(names.join(' + '), pts); } // [M3-N] the kinds for the gauge
   if (Math.abs(diff) < PHYS.perfectTol && r.airT > 0.45) addChain(SCORE.perfect, 'Clean');
   r.airGrabs = 0;
   return flips;
@@ -4150,7 +4219,7 @@ function land(r, gy) {
   r.overGap = null;
   if (r.geyser) { r.geyser = false; run.stats.geyserRise = Math.max(run.stats.geyserRise, Math.round(r.y0 - r.yTop)); }
   rampLanding(r); // (round 19) the Alps huge ramp: landing past its line
-  if (r.skiFrom) { const st = r.skiFrom; r.skiFrom = null; if (r.x >= st.k) { const b = SCORE.struct * (st.hard ? 2 : 1); const nm = (st.hard ? 'Pro ski jump' : 'Ski jump') + ' past K ' + Math.round((r.x - st.line[st.line.length - 1].x) / PX_PER_M) + ' m'; run.stats.structs.skiJump = (run.stats.structs.skiJump || 0) + 1; addChain(b, nm); callout(nm, b); } }
+  if (r.skiFrom) { const st = r.skiFrom; r.skiFrom = null; if (r.x >= st.k) { const b = SCORE.struct * (st.hard ? 2 : 1); const nm = (st.hard ? 'Pro ski jump' : 'Ski jump') + ' past K ' + Math.round((r.x - st.line[st.line.length - 1].x) / PX_PER_M) + ' m'; run.stats.structs.skiJump = (run.stats.structs.skiJump || 0) + 1; addChain(b, nm, 'struct'); callout(nm, b); } }
   if (r.springAir) { r.springAir = false; run.stats.springRise = Math.max(run.stats.springRise || 0, Math.round(r.y0 - r.yTop)); }
   const along = r.vx * Math.cos(th) + r.vy * Math.sin(th);
   const clean = Math.abs(diff) <= PHYS.sloppyTol; // a clean landing pushes you on
@@ -4183,7 +4252,7 @@ function catchPath(r, p, s) {
 function bounceOff(r, p) {
   landingTricks(r, 0); const B = p.bounce; r.vy = -B.vy; r.vx = p.next ? clamp((p.next.x - r.x) / p.next.t, B.vx * 0.75, B.vx * 1.25) : clamp(r.vx, B.vx * 0.92, B.vx * 1.08); /* aimed at the next one's middle */ r.y = p.yAtX(r.x) - 2; r.airT = 0; r.rot = 0; r.rotF = 0; r.y0 = r.y; r.yTop = r.y; r.jumped = true; r.squash = 0.2;
   p.flexT = run ? run.t : 0; p.flexX = r.x; hopCaught(r, p); r.hopFrom = p.hop ? { g: p.hop.g, i: p.hop.i, jumped: true, k: r.hopK || 1 } : null; run.stats.bounces = (run.stats.bounces || 0) + 1;
-  if (p.structEnd) { const E = p.structEnd; const b = SCORE.struct * (E.hard ? 2 : 1); run.stats.structs[E.id] = (run.stats.structs[E.id] || 0) + 1; addChain(b, E.name); callout(E.name, b); }
+  if (p.structEnd) { const E = p.structEnd; const b = SCORE.struct * (E.hard ? 2 : 1); run.stats.structs[E.id] = (run.stats.structs[E.id] || 0) + 1; addChain(b, E.name, 'struct'); callout(E.name, b); }
   if (!demo) { Sound.land(); for (let i = 0; i < 12; i++) spawn(r.x + (Math.random() - 0.5) * 50, r.y + 4, (Math.random() - 0.5) * 220, -Math.random() * 180, 0.6, 2 + Math.random() * 3, 'snow'); }
 }
 function attStep(r, dt) {
@@ -4205,7 +4274,7 @@ function endAttach(r, how) {
   const A = r.att; const p = A.p; r.att = null;
   if (p.mode === 'loop') {
     if (how === 'end') {
-      addChain(SCORE.loop, 'Giant loop'); run.stats.loops++; callout('Giant loop', SCORE.loop);
+      addChain(SCORE.loop, 'Giant loop', 'loop'); run.stats.loops++; callout('Giant loop', SCORE.loop);
       r.grounded = true; r.s = A.v; r.y = world.ground(r.x) || r.y; r.ang = Math.atan(world.slope(r.x)); r.rot = 0; r.rotF = 0; r.airT = 0;
       bankChain(r.x, r.y); controlRegained(r);
     }
@@ -4213,12 +4282,12 @@ function endAttach(r, how) {
   }
   const m = Math.floor(A.dist / PX_PER_M);
   const pts = SCORE.grindBase + m * SCORE.grindPerM;
-  addChain(pts, PATH_NAMES[p.kind] || 'Grind'); run.stats.grinds++; run.stats.grindKinds[p.kind] = (run.stats.grindKinds[p.kind] || 0) + 1;
+  addChain(pts, PATH_NAMES[p.kind] || 'Grind', 'grind'); run.stats.grinds++; run.stats.grindKinds[p.kind] = (run.stats.grindKinds[p.kind] || 0) + 1;
   callout(PATH_NAMES[p.kind] || 'Grind', pts);
   r.hopFrom = p.hop ? { g: p.hop.g, i: p.hop.i, jumped: how === 'jump', k: r.hopK || 1 } : null; // a hop chain goes on only by a jump off this one
-  if (p.ledge && A.s >= p.len - 40 && A.dist > 120) { /* the high line ridden to its end (each piece of the broken hard one) */ const b = SCORE.ledge * (p.hard ? 2 : 1); run.stats.ledges = (run.stats.ledges || 0) + 1; addChain(b, p.hard ? 'Pro high line' : 'High line'); callout(p.hard ? 'Pro high line' : 'High line', b + pts); }
+  if (p.ledge && A.s >= p.len - 40 && A.dist > 120) { /* the high line ridden to its end (each piece of the broken hard one) */ const b = SCORE.ledge * (p.hard ? 2 : 1); run.stats.ledges = (run.stats.ledges || 0) + 1; addChain(b, p.hard ? 'Pro high line' : 'High line', 'struct'); callout(p.hard ? 'Pro high line' : 'High line', b + pts); }
   if (p.st) { if (r.lastSt === p.st) r.lastStN++; else { r.lastSt = p.st; r.lastStN = 1; } } // (round 19) pieces of one structure ridden in a row
-  if (p.structEnd && A.s >= p.len - 40 && (p.st && p.st.kind === 'houses' ? r.lastStN >= 3 || A.dist > 60 : A.dist > 200)) { const E = p.structEnd; const b = SCORE.struct * (E.hard ? 2 : 1); run.stats.structs[E.id] = (run.stats.structs[E.id] || 0) + 1; addChain(b, E.name); callout(E.name, b + pts); } // (round 18) a structure ridden to its end
+  if (p.structEnd && A.s >= p.len - 40 && (p.st && p.st.kind === 'houses' ? r.lastStN >= 3 || A.dist > 60 : A.dist > 200)) { const E = p.structEnd; const b = SCORE.struct * (E.hard ? 2 : 1); run.stats.structs[E.id] = (run.stats.structs[E.id] || 0) + 1; addChain(b, E.name, 'struct'); callout(E.name, b + pts); } // (round 18) a structure ridden to its end
   if (p.ski) r.skiFrom = p.ski.st; // the ski jump's in-run: where the rider comes down is measured against the K-line
   if (how === 'end') {
     p.at(Math.min(A.s, p.len), TMP);
@@ -4274,7 +4343,7 @@ function hazards(r, w, dt) {
       v.lifted = true; if (r.grounded) takeoff(r, r.vx, r.vy, r.x, r.y - 2); r.y0 = r.y; r.yTop = r.y; r.jumped = true; r.geyser = true; // the geyser's lift, not a free launch
       r.vy = Math.min(r.vy, -GEYSER.vy); r.vx = Math.max(r.vx, 420); r.airT = 0; r.coyote = 0; run.stats.steamLifts++; run.stats.geysers++;
       const k = run.t - (run.geyserT == null ? -9 : run.geyserT) < 3.4 ? (run.geyserK || 1) + 1 : 1; run.geyserK = k; run.geyserT = run.t; run.stats.geyserChain = Math.max(run.stats.geyserChain, k);
-      const pts = SCORE.steam * k * (v.hard ? 2 : 1); const nm = (v.hard ? 'Pro geyser' : 'Geyser') + (k > 1 ? ' \u00d7' + k : v.hard ? '' : ' launch'); addChain(pts, nm); callout(nm, pts);
+      const pts = SCORE.steam * k * (v.hard ? 2 : 1); const nm = (v.hard ? 'Pro geyser' : 'Geyser') + (k > 1 ? ' \u00d7' + k : v.hard ? '' : ' launch'); addChain(pts, nm, 'geyser'); callout(nm, pts);
       if (!demo) { Sound.steam(); shake = Math.max(shake, 4); }
       for (let q = 0; q < 16; q++) spawn(v.x + (Math.random() - 0.5) * 30, r.y, (Math.random() - 0.5) * 160, -300 - Math.random() * 400, 0.7, 3 + Math.random() * 3, 'snow');
     }
@@ -4297,7 +4366,7 @@ function gatesStep(r, w) {
     q.lit = true; const k = q.i === 0 || r.gateG !== q.g ? 1 : (r.gateK || 0) + 1; r.gateK = k; r.gateG = q.g; const st = run.stats; st.gates = (st.gates || 0) + 1; st.gatesBest = Math.max(st.gatesBest || 0, k);
     const nm = { aurora: 'Aurora gate', slalom: 'Slalom gate', garden: 'Garden gate' }[q.theme] || 'Gate'; const all = k === q.n; const pts = (SCORE.gate * k + (all ? SCORE.gatesAll : 0)) * (q.hard ? 2 : 1);
     const label = (q.hard ? 'Pro ' + nm.toLowerCase() : nm) + (all ? 's: all ' + q.n : ' \u00d7' + k); if (all) st.gatesAll = (st.gatesAll || 0) + 1;
-    addChain(pts, label); callout(label, pts); if (!demo) Sound.chain(3 + k);
+    addChain(pts, label, 'gate'); callout(label, pts); if (!demo) Sound.chain(3 + k);
   }
 }
 // a hop chain (bench row, boats, the double flight): catching the next rideable of the group after a jump off the one
@@ -4309,7 +4378,7 @@ function hopCaught(r, p) {
   if (f && f.g === h.g && f.jumped && h.i === f.i + 1) {
     const k = f.k + 1; r.hopK = k; const st = run.stats; st.hops[h.id] = (st.hops[h.id] || 0) + 1; st.hopsBest[h.id] = Math.max(st.hopsBest[h.id] || 0, k);
     const pts = (SCORE.hop * k + (h.i === h.n - 1 ? SCORE.hopAll : 0)) * (h.hard ? 2 : 1); /* the hard form pays double */ const name = h.name + ' \u00d7' + k + (h.i === h.n - 1 ? ' complete' : '');
-    addChain(pts, name); callout(name, pts); if (!demo) Sound.chain(3 + k); // (round 17) the callout says it; no popup on the rider as well
+    addChain(pts, name, 'hop'); callout(name, pts); if (!demo) Sound.chain(3 + k); // (round 17) the callout says it; no popup on the rider as well
   } else r.hopK = 1;
 }
 function collect(r, w) {
@@ -4345,7 +4414,7 @@ function countHeart(h, pos, r, w) {
 function takeHeart(h, x, y) {
   if (!h.counted) countHeart(h, { x, y }, R, world);
   h.taken = true; if (demo) return;
-  run.hearts++; run.heartPts += SCORE.heart;
+  run.hearts++; run.heartPts += SCORE.heart * run.lv; run.stats.heartsAt[run.lv - 1]++; // [M3-N] worth the multiplier's level
   if (h.arc) { // a fully collected arc: a small bonus and a short callout
     const A = run.arcs || (run.arcs = {}); A[h.g] = (A[h.g] || 0) + 1; if (DBG.judgeLog) console.log('heart', JSON.stringify({ g: h.g, i: world.hearts.filter((q) => q.g === h.g).indexOf(h), x: Math.round(x), y: Math.round(y), rx: Math.round(R.x), ry: Math.round(R.y), gy: Math.round(world.ry(R.x)), air: !R.grounded, jumped: R.jumped })); run.stats.arcHearts = (run.stats.arcHearts || 0) + 1;
     if (A[h.g] === world.arcSize[h.g]) { run.stats.arcsFull = (run.stats.arcsFull || 0) + 1; addChain(SCORE.arc, 'Heart arc'); callout('Heart arc', SCORE.arc); }
@@ -4869,6 +4938,7 @@ function popup(text, x, y, col, size) { if (popups.length > 8) popups.shift(); i
  * ==================================================================== */
 const BD_PERIOD = 65536; const BD_SLIDE = 0.12; const BD_BLEND = 1500;
 const Backdrop = {
+  artWaits: 0, standIns: 0, // [M3-E] layer draws that waited for their art (drew nothing) / drew a stand-in although the art was delivered
   rt: [], track: 0, k: 1, V: 720, hy: 0, anchor: 0, zr: 1, log: null, frame: 0, drawnImages: 0,
   init() {
     this.rt = [];
@@ -4998,6 +5068,7 @@ function softCtx() { // one spare canvas, the size of the screen, for the layers
   if (softCv.width !== canvas.width || softCv.height !== canvas.height) { softCv.width = canvas.width; softCv.height = canvas.height; }
   const og = softCv.getContext('2d'); og.setTransform(1, 0, 0, 1, 0, 0); og.globalCompositeOperation = 'source-over'; og.globalAlpha = 1; og.imageSmoothingEnabled = true; og.clearRect(0, 0, softCv.width, softCv.height); return og;
 }
+const ART_FADE_MS = 400; // [M3-E]
 function drawLayerRT(r, bl, P, t) {
   const B = Backdrop; const L = r.L; const g = ctx;
   const fg = r.fg;
@@ -5029,7 +5100,16 @@ function drawLayerRT(r, bl, P, t) {
       const nl = rg.lo > -1e5 && rg.lo > vlo - R && rg.lo < vhi + R; const nh = rg.hi < 1e5 && rg.hi > vlo - R && rg.hi < vhi + R;
       if (nl || nh) { soft = { F, nl, nh }; const og = softCtx(); og.setTransform(g.getTransform()); c.g = og; c.soft = true; c.alpha = 1; }
     }
-    if (!(L.src && drawImageLayer(c, L, r))) {
+    // [M3-E] a layer with delivered art never shows its stand-in (the procedural painter) while the art is on its way: nothing
+    // is drawn there (the sky and the snow are), and the art fades in over ART_FADE_MS once it is in. The painter is drawn
+    // only for a layer without art or whose every file failed (tests/backdrop.js: blocked art)
+    const waits = L.src && L.srcs.some((x) => !Art.failed(x)); let fadeA = 1;
+    if (waits) {
+      fadeA = r.artT0 == null ? 1 : r.artT0 < 0 ? 0 : clamp((performance.now() - r.artT0) / ART_FADE_MS, 0, 1); if (fadeA < 1 && !soft) { g.globalAlpha = rg.a * fadeA; c.alpha = rg.a * fadeA; } // (a soft-edged layer takes it when it is put down below)
+      if (!drawImageLayer(c, L, r)) { r.artT0 = -1; Backdrop.artWaits++; } else if (r.artT0 === -1) r.artT0 = performance.now();
+    }
+    if (!waits && !(L.src && drawImageLayer(c, L, r))) {
+      if (L.src && !L.srcs.every((x) => Art.failed(x))) Backdrop.standIns++; // (never: counted for tests/backdrop.js)
       const pf = PAINTERS[L.painter] || PAINTERS['generic.range']; if (!fg) c.P = hazedPalette(P, L.depth);
       // painters pick their features between c.lo and c.hi: widen that band well past the view (canvas clips the rest),
       // so a feature whose anchor is just off screen but whose shape reaches into it never pops in or out at the edge
@@ -5051,7 +5131,7 @@ function drawLayerRT(r, bl, P, t) {
       const ramp = (x0, x1) => { const gr = og.createLinearGradient(x0, 0, x1, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.3, 'rgba(0,0,0,0.2)'); gr.addColorStop(0.7, 'rgba(0,0,0,0.8)'); gr.addColorStop(1, 'rgba(0,0,0,1)'); og.fillStyle = gr; og.fillRect(vlo - 6000, -30000, vhi - vlo + 12000, 60000); };
       if (soft.nl) ramp(rg.lo, rg.lo + soft.F); if (soft.nh) ramp(rg.hi, rg.hi - soft.F);
       og.globalCompositeOperation = 'source-over';
-      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = rg.a; g.drawImage(og.canvas, 0, 0); g.restore(); g.globalAlpha = rg.a;
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = rg.a * fadeA; g.drawImage(og.canvas, 0, 0); g.restore(); g.globalAlpha = rg.a;
     }
     if (clipIt) g.restore();
   }
@@ -5081,6 +5161,8 @@ function onceX(r, rg) {
 const fogColOf = (b) => mixRgb(BIOME[b].P.haze, [255, 255, 255], 0.35);
 function layerImg(L, c, b) { return Art.get(L.src, c.h * DPR, BIOME[b].P.haze, L.haze, false, 0, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor); }
 // all sources of a layer, scaled to one pixel density (so a shorter strip stays shorter); null until all are ready
+// [M3-E] a strip whose new size is still being made is drawn from its last size meanwhile (stand: true for every layer, it was
+// the foreground only): a resize or a resolution step never blanks a layer
 function layerImgs(L, c, b) {
   const recs = []; let maxH = 0;
   for (const src of L.srcs) { const rec = Art.rec(src); if (!rec) { if (Art.failed(src)) continue; return null; } recs.push([src, rec]); maxH = Math.max(maxH, rec.img.naturalHeight); }
@@ -5089,7 +5171,7 @@ function layerImgs(L, c, b) {
   // c.rs: extra raster scale (foreground pieces are drawn under a zoom transform; rasterise at that size so they stay crisp)
   const rs = c.rs || 1;
   for (const [src, rec] of recs) {
-    const ih = c.h * rec.img.naturalHeight / maxH; const img = (L.shade ? Art.get(src, ih * DPR * rs, BIOME[b].P.dark, L.shade, rs !== 1, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor) : Art.get(src, ih * DPR * rs, BIOME[b].P.haze, L.haze, rs !== 1, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor)); if (!img) return null;
+    const ih = c.h * rec.img.naturalHeight / maxH; const img = (L.shade ? Art.get(src, ih * DPR * rs, BIOME[b].P.dark, L.shade, true, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor) : Art.get(src, ih * DPR * rs, BIOME[b].P.haze, L.haze, true, L.fadeBase, L.fog ? fogColOf(b) : null, L.fog, L.fogFloor)); if (!img) return null;
     out.push({ src, img, iw: ih * img.width / img.height, ih, fade: L.fadeBase || 0 });
   }
   return out;
@@ -5935,14 +6017,17 @@ const UI_SNOW = '#f4f2f7'; const UI_SCARF = '#f08a24'; // (round 24) the UI's sn
    shadow under stroked text every frame is a filter pass each time. The sprite is in device pixels and is set on whole
    pixels while it matches the zoom (crisp, as drawn directly); it is re-made when the size moves by more than 1 %. */
 const TXT = { m: new Map(), frame: 0, ver: 0 };
+// [M3-Q] the HUD groups' size on screen (CSS px), measured when the ride starts and on resize, never per frame: the popups and the
+// trick callout keep clear of them
+const HUDBOX = { lW: 470, lH: 100, rW: 130, rH: 64 };
 if (typeof document !== 'undefined' && document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { TXT.ver++; });
 function textSprite(text, F, lw, alphabetic) { // F: font size, lw: edge width, both in device px
   const Fq = Math.max(4, Math.round(F * 2) / 2); const key = text + '|' + Fq + '|' + (alphabetic ? 1 : 0) + '|' + TXT.ver; let q = TXT.m.get(key);
   if (!q) {
     if (TXT.m.size > 24) { let old = null; for (const [k2, v] of TXT.m) if (!old || v.used < old[1].used) old = [k2, v]; cvFree(old[1].c); TXT.m.delete(old[0]); }
-    const c = document.createElement('canvas'); let g = c.getContext('2d'); const font = `500 ${Fq}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; g.font = font; const pad = 20 + Math.ceil(lw);
+    const c = document.createElement('canvas'); let g = c.getContext('2d'); const font = `700 ${Fq}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`; g.font = font; const pad = 20 + Math.ceil(lw);
     const tw = g.measureText(text).width; c.width = Math.ceil(tw) + 2 * pad; c.height = Math.ceil(Fq * 1.5) + 2 * pad; g = c.getContext('2d'); g.font = font;
-    const ax = c.width / 2; const ay = alphabetic ? pad + Math.round(Fq * 1.1) : c.height / 2; g.textAlign = 'center'; g.textBaseline = alphabetic ? 'alphabetic' : 'middle'; g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = 'rgba(31,33,64,0.75)';
+    const ax = c.width / 2; const ay = alphabetic ? pad + Math.round(Fq * 1.1) : c.height / 2; g.textAlign = 'center'; g.textBaseline = alphabetic ? 'alphabetic' : 'middle'; g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = 'rgba(21,59,70,0.8)';
     g.shadowColor = 'rgba(20,18,48,0.5)'; g.shadowBlur = 8; g.shadowOffsetY = 1; g.strokeText(text, ax, ay); g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetY = 0; g.fillStyle = UI_SNOW; g.fillText(text, ax, ay);
     q = { c, ax, ay, F: Fq }; TXT.m.set(key, q);
   }
@@ -6824,17 +6909,26 @@ function glowSprite(kind) {
   g.fillStyle = gr; g.beginPath(); g.arc(32, 32, 30, 0, TAU); g.fill(); glowSprites[kind] = c; return c;
 }
 // a heart with its glow, pre-drawn at the current zoom (bucketed) so each heart costs one drawImage
-let heartSpr = null;
-function heartSprite(s) {
-  const q = Math.max(0.25, Math.round(s * DPR * 8) / 8); if (heartSpr && heartSpr.q === q) return heartSpr;
-  const c = document.createElement('canvas'); c.width = c.height = Math.ceil(64 * q); const g = c.getContext('2d'); g.scale(q, q);
-  g.drawImage(glowSprite('heart'), 0, 0);
-  heartPath(g, 32, 32, 11); g.fillStyle = '#ffc94a'; g.fill(); g.lineWidth = 2.2; g.strokeStyle = '#fff1c4'; g.stroke();
-  heartPath(g, 30, 30, 4.5); g.fillStyle = 'rgba(255,250,220,0.7)'; g.fill();
-  heartSpr = { c, q }; return heartSpr;
+// [M3-N] one sprite per hearts-multiplier level: the glow grows larger and stronger with the level (x1 is the old heart,
+// 64 units; x5 reaches 104 units), made once per zoom bucket and level, never a shadowBlur
+const HEART_GLOW = [[30, 0.65, 0], [33, 0.72, 0.12], [36, 0.8, 0.2], [40, 0.86, 0.28], [45, 0.92, 0.36]]; // radius, inner alpha, warm ring alpha
+const heartSprs = [];
+function heartSprite(s, lv) {
+  lv = clamp(lv | 0 || 1, 1, 5); const q = Math.max(0.25, Math.round(s * DPR * 8) / 8); const old = heartSprs[lv]; if (old && old.q === q) return old;
+  const G = HEART_GLOW[lv - 1]; const U = lv === 1 ? 64 : Math.ceil(G[0] + 2) * 2; const m = U / 2;
+  const c = document.createElement('canvas'); c.width = c.height = Math.ceil(U * q); const g = c.getContext('2d'); g.scale(q, q);
+  if (lv === 1) g.drawImage(glowSprite('heart'), 0, 0);
+  else {
+    const gr = g.createRadialGradient(m, m, 2, m, m, G[0]); gr.addColorStop(0, 'rgba(255,214,110,' + G[1] + ')'); gr.addColorStop(0.45, 'rgba(255,186,96,' + (G[1] * 0.55).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(255,170,90,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(m, m, G[0], 0, TAU); g.fill();
+    if (G[2] > 0) { g.lineWidth = 2.5; g.strokeStyle = 'rgba(255,236,170,' + G[2] + ')'; g.beginPath(); g.arc(m, m, 17 + lv, 0, TAU); g.stroke(); } // a soft ring round the heart from x2 up
+  }
+  heartPath(g, m, m, 11); g.fillStyle = '#ffc94a'; g.fill(); g.lineWidth = 2.2; g.strokeStyle = '#fff1c4'; g.stroke();
+  heartPath(g, m - 2, m - 2, 4.5); g.fillStyle = 'rgba(255,250,220,0.7)'; g.fill();
+  const spr = { c, q, U }; heartSprs[lv] = spr; return spr;
 }
 function drawHearts(t, x0, x1, s) {
-  const w = world; let prev = null; const spr = heartSprite(s).c; const dots = []; const show = [];
+  const w = world; let prev = null; const hs = heartSprite(s, run && !demo ? run.lv : 1); const spr = hs.c; const U = hs.U; const U2 = U / 2; const dots = []; const show = []; // [M3-N] the glow of the multiplier's level
   for (let i = 0; i < w.hearts.length; i++) {
     const h = w.hearts[i]; let x; let y;
     if (h.pull && !h.taken) { x = h.px; y = h.py; } else { if (h.kind !== 'path' && (h.x < x0 - 80 || h.x > x1 + 80)) { prev = null; continue; } w.heartPos(h, TMP2); x = TMP2.x; y = TMP2.y + Math.sin(t * 3 + i) * 3; }
@@ -6850,7 +6944,7 @@ function drawHearts(t, x0, x1, s) {
       ctx.fill();
     }
   }
-  for (let i = 0; i < show.length; i += 2) ctx.drawImage(spr, show[i] - 32, show[i + 1] - 32, 64, 64);
+  for (let i = 0; i < show.length; i += 2) ctx.drawImage(spr, show[i] - U2, show[i + 1] - U2, U, U);
 }
 // upgrade icons (also used by the HUD)
 function drawUpgradeIcon(g, kind, x, y, r, t) {
@@ -6895,7 +6989,7 @@ function drawFlags(x0, x1, t) {
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fillStyle = '#f2a98e'; ctx.fill(); ctx.clip();
     const im = f.pic; if (im && im.ok) ctx.drawImage(im.img, cx - r * 1.3, cy - r * 1.05, r * 2.6, r * 2.6); else if (im) ctx.drawImage(im.canvas, cx - r, cy - r, r * 2, r * 2);
     ctx.restore(); ctx.lineWidth = 2.5; ctx.strokeStyle = f.record ? '#ffcf5a' : '#fbf3ee'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
-    ctx.font = `500 ${Math.round(13 * big)}px 'DM Sans', system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = `700 ${Math.round(13 * big)}px Rubik, 'Segoe UI', Arial, system-ui, sans-serif`; /* [M3-Q] Rubik */ ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#262449'; ctx.fillText(f.label, f.x + 7, gy - ph + 17 * big + wave * 0.5);
   }
 }
@@ -7092,38 +7186,38 @@ function drawWorld(P, alpha, t) {
   const fs = Math.round(22 / Math.max(0.6, s));
   for (let i = 0; i < popups.length && !SKIP.has('ui'); i++) {
     const p = popups[i]; const a = 1 - clamp((p.t - 0.8) / 0.5, 0, 1);
-    ctx.font = `500 ${Math.round(fs * p.size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`;
+    ctx.font = `700 ${Math.round(fs * p.size)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`;
     const tw = ctx.measureText(p.text).width; const px = inView(p.x, tw, cx, s); // (round 17) never cut off at a screen edge
     let py = p.y - p.t * 24; { /* the HUD has no plates any more: a popup that would drift into the score or the record line is held just below that group */
-      const ph = W <= 600; const sL = W / 2 + (px - tw / 2 - cx) * s; const sR = sL + tw * s; const sY = H / 2 + (py - cy) * s; const half = fs * p.size * s * 0.6;
-      const floor = sL < 250 ? (ph ? 150 : 118) : sR > W - (ph ? 170 : 290) ? (ph ? 116 : 84) : 0; if (sY - half < floor) py += (floor - (sY - half)) / s; }
+      const sL = W / 2 + (px - tw / 2 - cx) * s; const sR = sL + tw * s; const sY = H / 2 + (py - cy) * s; const half = fs * p.size * s * 0.6;
+      const floor = sL < HUDBOX.lW + 10 ? HUDBOX.lH + 8 : sR > W - HUDBOX.rW - 10 ? HUDBOX.rH + 8 : 0; if (sY - half < floor) py += (floor - (sY - half)) / s; } // [M3-Q] the HUD's own boxes (measured on resize)
     // (round 24) calm: snow type with a thin soft ink edge (the popup's own colour is kept only as a hint of tint)
     if (GPU.on) { drawTextSprite(p.text, (W / 2 + sx + (px - cx) * s) * DPR, (H / 2 + sy + (py - cy) * s) * DPR, Math.round(fs * p.size) * s * DPR, 1.5 * DPR, a, false); continue; }
-    ctx.globalAlpha = a; ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(p.text, px, py); softShadow(false);
+    ctx.globalAlpha = a; ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(21,59,70,0.8)'; softShadow(true); ctx.strokeText(p.text, px, py); softShadow(false);
     ctx.fillStyle = UI_SNOW; ctx.fillText(p.text, px, py); ctx.globalAlpha = 1;
   }
   if (run && run.chain.pts > 0 && !r.crashed && !SKIP.has('ui')) {
     const m = biomeMult(); const txt = 'Chain ' + run.chain.pts + (m > 1 ? ' ' + multText(m) : '');
     const pulse = 1; // (round 24) no pulse
-    ctx.font = `500 ${Math.round(fs * 0.85 * pulse)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`;
+    ctx.font = `700 ${Math.round(fs * 0.85 * pulse)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`;
     const tx = inView(r.x, ctx.measureText(txt).width, cx, s); const ty = r.y - 165 / Math.max(0.8, s); // (round 17) above the popups, below the callout
     if (GPU.on) drawTextSprite(txt, (W / 2 + sx + (tx - cx) * s) * DPR, (H / 2 + sy + (ty - cy) * s) * DPR, Math.round(fs * 0.85 * pulse) * s * DPR, 1.5 * DPR, 1, false);
-    else { ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(31,33,64,0.75)'; softShadow(true); ctx.strokeText(txt, tx, ty); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(txt, tx, ty); }
+    else { ctx.lineJoin = 'round'; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = 'rgba(21,59,70,0.8)'; softShadow(true); ctx.strokeText(txt, tx, ty); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(txt, tx, ty); }
     ctx.fillStyle = UI_SCARF; ctx.fillRect(tx - 12 / s, ty + fs * 0.55, 24 / s, 2 / s); // the scarf hairline under the running chain
   }
   ctx.restore();
   // the trick callout, in screen space next to the rider so it stays legible at any zoom
   if (run && run.callout && !demo && !SKIP.has('ui')) {
     const c = run.callout; const a = 1 - clamp((c.t - 1.1) / 0.5, 0, 1); const pop = 1; // (round 24) no pop
-    const rx = (r.x - cx) * s + W / 2; const ry = Math.max(W < H ? 128 : 70, (r.y - cy) * s + H / 2 - Math.max(150 * s + 44, H * 0.26) - c.t * 16); // (round 17) well above the rider and the line ahead, also on a phone
+    const rx = (r.x - cx) * s + W / 2; const ry = Math.max(W < H ? Math.max(128, HUDBOX.lH + 40) : 70, (r.y - cy) * s + H / 2 - Math.max(150 * s + 44, H * 0.26) - c.t * 16); // (round 17) well above the rider and the line ahead, also on a phone
     const size = clamp(Math.round(Math.min(W, H) * 0.05), 20, 34) * pop;
     const ry2 = App.bannerAt && performance.now() - App.bannerAt < 2700 ? Math.min((r.y - cy) * s + H / 2 - 60, Math.max(ry, H * 0.37 + size)) : ry; // under the scene banner while it shows (22-34 % of the height), still above the rider
     ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
-    const tw = (ctx.font = `500 ${Math.round(size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`, ctx.measureText(c.text).width); let tx = clamp(clamp(rx + W * 0.12, W * 0.3, W * 0.72), tw / 2 + 10, W - tw / 2 - 10); if (ry2 < 130 && W > H) tx = Math.min(W - tw / 2 - 10, Math.max(tx, 236 + tw / 2)); // (round 18) high up: clear of the score block on the left
-    ctx.font = `500 ${Math.round(size)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; ctx.lineWidth = 1.75; ctx.strokeStyle = 'rgba(31,33,64,0.75)';
+    const tw = (ctx.font = `700 ${Math.round(size)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`, ctx.measureText(c.text).width); let tx = clamp(clamp(rx + W * 0.12, W * 0.3, W * 0.72), tw / 2 + 10, W - tw / 2 - 10); if (ry2 < HUDBOX.lH + 34 && W > H) tx = Math.min(W - tw / 2 - 10, Math.max(tx, HUDBOX.lW + 16 + tw / 2)); // (round 18) high up: clear of the score block on the left ([M3-Q] its measured size)
+    ctx.font = `700 ${Math.round(size)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`; ctx.lineWidth = 1.75; ctx.strokeStyle = 'rgba(21,59,70,0.8)';
     if (GPU.on) { drawTextSprite(c.text, tx * DPR, ry2 * DPR, Math.round(size) * DPR, 1.75 * DPR, a, true); drawTextSprite('+' + fmt(c.pts), tx * DPR, (ry2 + size * 0.95) * DPR, Math.round(size * 0.8) * DPR, 1.75 * DPR, a, true); ctx.restore(); return; }
     softShadow(true); ctx.strokeText(c.text, tx, ry2); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(c.text, tx, ry2);
-    ctx.font = `500 ${Math.round(size * 0.8)}px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif`; softShadow(true); ctx.strokeText('+' + fmt(c.pts), tx, ry2 + size * 0.95); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText('+' + fmt(c.pts), tx, ry2 + size * 0.95);
+    ctx.font = `700 ${Math.round(size * 0.8)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`; softShadow(true); ctx.strokeText('+' + fmt(c.pts), tx, ry2 + size * 0.95); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText('+' + fmt(c.pts), tx, ry2 + size * 0.95);
     ctx.restore();
   }
 }
@@ -7229,7 +7323,11 @@ function render(alpha, dt, t) {
 const hud = $('hud');
 const hudUp = $('hudUp'); const hudUpIcon = $('hudUpIcon'); const hudUpName = $('hudUpName'); const hudUpBar = $('hudUpBar');
 const hudScore = $('hudScore'); const hudHeartsN = $('hudHeartsN'); const hudHearts = $('hudHearts'); const hudRec = $('hudRec'); const hudHint = $('hudHint'); const hudStage = $('hudStage');
-let hudLast = { score: -1, hearts: -1, stage: '' };
+// [M3-Q] [M3-N] the plaques: BEST, the hearts multiplier and its gauge. Every HUD write happens only when its value changes (the
+// gauge in 1/80 steps, as a transform): no per-frame DOM work
+const hudBest = $('hudBest'); const hudBestPlq = $('hudBestPlq'); const hudMult = $('hudMult'); const hudMultN = $('hudMultN'); const hudGauge = $('hudGauge'); const hudLv = $('hudLv');
+const HUD_NEW = () => ({ score: -1, hearts: -1, stage: '', best: -1, beaten: null, lv: -1, g: -1 });
+let hudLast = HUD_NEW();
 function currentRider() { return ROSTER[App.riderIdx] || ROSTER[0]; }
 function buildFlags() {
   const out = []; const me = Board.myKey(App.nick); const rec = Board.record();
@@ -7248,11 +7346,11 @@ function startRun() {
   run.myBest = Board.myBest(App.nick);
   run.flags = buildFlags().filter((f) => f.x > run.startX + 200);
   App.paused = false; App.frozen = false; Input.clear(); touchButtons(false); Ctl.down = false; Ctl.origin = null;
-  hudLast = { score: -1, hearts: -1, stage: '' }; hudToneReset();
+  hudLast = HUD_NEW(); hudLv.textContent = ''; run.gaugeHinted = false;
   renderHudRecord(false);
   hudHint.textContent = howTo(); hudHint.style.opacity = '1'; hudUpgrade(false);
   clearTimeout(hintT); hintT = setTimeout(() => { if (hudHint) hudHint.style.opacity = '0'; }, 5000);
-  show('ride');
+  show('ride'); measureHud();
   if (run.seg.id !== 'zurich') banner(BIOME[run.seg.id].name, 'Tricks ' + multText(biomeMult()));
 }
 /* rival flags: where the top 10 players' best runs ended */
@@ -7278,31 +7376,30 @@ function renderHudRecord(beaten) {
 function updateHud() {
   { const bh = $('bannerHost'); if (bh && bh.firstChild && R && cam) { const ry = H / 2 + (R.y - cam.y) * cam.s; const dim = ry < H * 0.5 || !!(world && world.paths.some((q) => q.mode === 'loop' && R.x > q.entryX - 900 && R.x < q.xe + q.drift + q.R + 300)); if (bh.dataset.dim !== String(dim)) { bh.dataset.dim = String(dim); bh.style.opacity = dim ? '0.25' : '1'; bh.style.transition = 'opacity 0.15s'; } } } // (round 17) the scene banner never sits over the rider
   if (run.score !== hudLast.score) { hudScore.textContent = fmt(run.score); hudLast.score = run.score; }
+  { const best = Math.max(run.myBest || 0, run.score); if (best !== hudLast.best) { hudBest.textContent = fmt(best); hudLast.best = best; } // [M3-Q] BEST: your best so far, or this run once it is past it
+    const beaten = run.myBest > 0 && run.score > run.myBest; if (beaten !== hudLast.beaten) { hudBestPlq.classList.toggle('beaten', beaten); hudLast.beaten = beaten; } }
+  if (run.lv !== hudLast.lv) { hudMultN.textContent = '×' + run.lv; hudMult.dataset.lv = String(run.lv); hudMult.setAttribute('aria-label', 'Hearts multiplier ×' + run.lv); hudLast.lv = run.lv; } // [M3-N]
+  { const g = Math.round(gaugeFill() * 80); if (g !== hudLast.g) { hudGauge.style.transform = 'scaleX(' + (g / 80).toFixed(4) + ')'; hudLast.g = g; } }
   const hv = run.hearts; if (hv !== hudLast.hearts) { hudHeartsN.textContent = String(run.hearts); hudLast.hearts = hv; }
   const st = BIOME[run.seg.id].name + ' · Tricks ' + multText(biomeMult());
   if (st !== hudLast.stage && hudStage) { hudStage.textContent = st; hudLast.stage = st; }
 }
-/* (round 24) the HUD's tone: snow type on dark scenery, ink type on bright skies (High Alps by day, Tundra). A few times a
-   second each HUD group takes the tone with the better contrast against the scene's own colour behind it; it switches
-   only when the other tone is clearly better (no flicker).
-   (round 25) the colour comes from the backdrop's palette (the sky near the top, the hillside under the brake button),
-   not from the canvas: reading the stage back (drawImage into a small canvas + getImageData) made a graphics card copy
-   the whole frame to memory up to 14 times a second, which stuttered in real browsers and never showed in software rendering. */
-const HUD_TONE = { t: 0, groups: null };
-function hudToneReset() { if (HUD_TONE.groups) for (const q of HUD_TONE.groups) { q.ink = false; q.host.classList.remove(q.cls); } HUD_TONE.t = 0; }
-function hudTone(force) {
-  const tn = performance.now(); if (!force && tn - HUD_TONE.t < 350) return; HUD_TONE.t = tn;
-  if (!HUD_TONE.groups) HUD_TONE.groups = [{ host: hud, cls: 'ink-l', ink: false, at: 0.25 }, { host: hud, cls: 'ink-r', ink: false, at: 0.25 }, { host: hud, cls: 'ink-rec', ink: false, at: 0.25 },
-    { host: hud, cls: 'ink-b', ink: false, at: 0.6 }, { host: hud, cls: 'ink-t', ink: false, at: -1 }];
-  const P = Backdrop.P; if (!P || !P.skyTop || !P.skyMid) return;
-  const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-  for (const q of HUD_TONE.groups) {
-    const c = q.at < 0 ? (P.body || P.skyMid) : mixRgb(P.skyTop, P.skyMid, q.at); // the brake button sits on the hillside
-    const L = 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
-    const snow = (0.891 + 0.05) / (L + 0.05); const ink = (L + 0.05) / (0.0164 + 0.05);
-    const want = q.ink ? !(snow > ink * 1.3) : ink > snow * 1.3 && snow < 4.5;
-    if (want !== q.ink) { q.ink = want; q.host.classList.toggle(q.cls, want); }
-  }
+// [M3-Q] (round 27) the HUD's tone switching (round 24/25: snow or ink type by the scene's colour) is gone: the plaques bring
+// their own ground, legible on every scene
+// the HUD groups' size, for the canvas popups and callouts to keep clear of (measured here, never per frame)
+function measureHud() {
+  requestAnimationFrame(() => { try { const l = hud.querySelector('.hud-l').getBoundingClientRect(); const r = hud.querySelector('.hud-r').getBoundingClientRect(); if (l.width > 0) { HUDBOX.lW = Math.round(l.right); HUDBOX.lH = Math.round(Math.max(l.bottom, 40) + 30); /* room for the power-up row */ HUDBOX.rW = Math.round(W - r.left); HUDBOX.rH = Math.round(r.bottom); } } catch (e) { /* keep the defaults */ } });
+}
+// [M3-N] a level up: a short callout under the multiplier ("Hearts x3"); a level down is quiet
+let lvT = 0;
+function hudLevelUp(lv) {
+  if (demo) return; hudLv.textContent = ''; const t = el('span', 'tag', S.heartsLevel.replace('{n}', String(lv))); hudLv.append(t);
+  clearTimeout(lvT); lvT = setTimeout(() => { hudLv.textContent = ''; }, 1650); if (window.__mmgToasts) window.__mmgToasts.push('level: ' + lv);
+}
+// [M3-N] the first time the gauge moves in a run, during the first three runs on this device: one line on what it does
+function gaugeHintOnce() {
+  if (demo || !run || run.gaugeHinted || hintBusy()) return; run.gaugeHinted = true; // never over another hint (a hazard's first-meeting hint matters more): tried again at the next gauge move
+  const n = Number(lsGet('mmgride.gaugeHints')) || 0; if (n >= 3) return; lsSet('mmgride.gaugeHints', String(n + 1)); showHint(S.gaugeHint, 'gauge');
 }
 // the active upgrade: icon, name and a draining timer bar
 function hudUpgrade(fresh) {
@@ -7314,10 +7411,12 @@ function hudUpgrade(fresh) {
     const g = hudUpIcon.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, 36, 36); drawUpgradeIcon(g, u.kind, 18, 18, 16, 0);
     hudUp.style.setProperty('--c', UPGRADES[u.kind].col);
   }
-  hudUpBar.style.transform = 'scaleX(' + clamp(u.t / u.dur, 0, 1).toFixed(3) + ')';
+  const q = Math.round(clamp(u.t / u.dur, 0, 1) * 100); if (q !== hudUpQ || fresh) { hudUpQ = q; hudUpBar.style.transform = 'scaleX(' + (q / 100).toFixed(2) + ')'; } // [M3-Q] written only when it changes (1/100 steps)
 }
+let hudUpQ = -1;
 let hintT = 0;
-function showHint(txt) { hudHint.textContent = txt; hudHint.style.opacity = '1'; clearTimeout(hintT); hintT = setTimeout(() => { hudHint.style.opacity = '0'; }, 2600); if (window.__mmgToasts) window.__mmgToasts.push('hint: ' + txt); }
+function showHint(txt, tag) { hudHint.textContent = txt; hudHint.style.opacity = '1'; clearTimeout(hintT); hintT = setTimeout(() => { hudHint.style.opacity = '0'; }, txt.length > 70 ? 4200 : 2600); if (window.__mmgToasts) window.__mmgToasts.push((tag ? 'hint(' + tag + '): ' : 'hint: ') + txt); } // [M3-N] tag: the gauge hint is logged apart from the control and hazard hints
+const hintBusy = () => hudHint.style.opacity === '1' && hudHint.textContent !== ''; // [M3-N] a hint is on screen now
 let pulseT = 0;
 function heartPulse() { hudHearts.classList.add('pulse'); clearTimeout(pulseT); pulseT = setTimeout(() => hudHearts.classList.remove('pulse'), 140); }
 function checkRecord(force) {
@@ -7331,20 +7430,20 @@ function checkRecord(force) {
 }
 function banner(a, b) {
   const host = $('bannerHost'); host.textContent = ''; App.bannerAt = performance.now(); // callouts keep below it while it shows
-  const d = el('div', 'banner' + (a === S.newRecord ? ' rec' : '')); d.append(el('div', 'b1', a)); if (b) d.append(el('div', 'b2', b)); host.append(d);
+  const d = el('div', 'banner' + (a === S.newRecord ? ' rec' : '')); d.append(el('div', 'b1 plq', a)); if (b) d.append(el('div', 'b2 tag', b)); host.append(d); // [M3-Q] on plaques
   setTimeout(() => { if (d.parentNode) d.remove(); }, 2700);
-  if (App.screen === 'ride') hudTone(true);
 }
 let toastT = 0;
 function toast(msg) {
   if (demo) return;
-  const host = $('toastHost'); host.textContent = ''; const d = el('div', 'toast', msg); host.append(d);
+  const host = $('toastHost'); host.textContent = ''; const d = el('div', 'toast tag', msg); host.append(d); /* [M3-Q] a snow tag */
   clearTimeout(toastT); toastT = setTimeout(() => { host.textContent = ''; }, 2400);
   if (window.__mmgToasts) window.__mmgToasts.push(msg);
 }
 async function finishRun() {
   const rider = currentRider();
-  const r = { score: run.score, hearts: run.hearts, rider: rider.id, charity: App.charityId, nick: App.nick || 'Someone', metres: run.metres, dist: Math.floor(run.maxX / PX_PER_M), flips: run.flipsTotal, kind: R.crashKind, biome: BIOME[run.seg.id].name, biomes: run.biomesDone + 1 };
+  const r = { score: run.score, hearts: run.hearts, heartPts: run.heartPts, rider: rider.id, charity: App.charityId, nick: App.nick || 'Someone', metres: run.metres, dist: Math.floor(run.maxX / PX_PER_M), flips: run.flipsTotal, kind: R.crashKind, biome: BIOME[run.seg.id].name, biomes: run.biomesDone + 1,
+    distPts: run.distPts, tricks: run.tricks, lvMax: run.stats.lvMax }; // [M3-N] the breakdown on the end sheet; heartPts also goes to the board
   const prevRecord = run.recordBest;
   App.lastRun = r;
   renderOver(r, null, prevRecord);
@@ -7363,6 +7462,10 @@ function snapshotHot() {
     if (hot && typeof hot.snapshot === 'function') hot.snapshot({ screen: App.screen === 'ride' || App.screen === 'pause' || App.screen === 'over' ? 'charity' : App.screen, rider: currentRider().id, charity: App.charityId });
   } catch (e) { /* ignore */ }
 }
+// [M3-E] the title and the two screens just before a ride (rider choice, charity) run the start scene's demo world unseen under
+// their still picture, as every menu did before Version 33: the backdrop strips, props, obstacles and hearts it meets are then made before
+// the ride, which opens on its scenery without a stall at its first hazards (tools/ridestart.js, tools/startfps*.js)
+const DEMO_BEHIND = { title: true, roster: true, charity: true };
 function show(name) {
   const from = App.screen;
   if (name !== 'pause') App.prevScreen = from === 'pause' ? App.prevScreen : from;
@@ -7376,7 +7479,9 @@ function show(name) {
   if (name === 'roster') renderRosterSel(true);
   if (name === 'charity') renderCharity();
   if (name === 'board') renderBoard();
-  const focusMap = { title: 'btnPlay', roster: null, charity: null, over: 'btnAgain', board: 'boardBack', pause: 'btnResume' };
+  if (name === 'howto') renderHowto();
+  preloadNext(name);
+  const focusMap = { title: 'btnPlay', roster: null, charity: null, over: 'btnAgain', board: 'boardBack', pause: 'btnResume', howto: 'btnHowtoPlay' };
   requestAnimationFrame(() => {
     let f = focusMap[name] ? $(focusMap[name]) : null;
     if (name === 'roster') f = gridEl.children[App.riderIdx];
@@ -7387,14 +7492,24 @@ function show(name) {
   snapshotHot();
 }
 
+/* [M3-Q] the menus stand on the pack's still pictures (CSS backgrounds of the screens): the next screen's picture is asked for
+   while this one shows, so it is there when the button is pressed (each picture once: the browser cache does the rest) */
+const MENU_BG = { title: 'gameplay', howto: 'gameplay', roster: 'rider', charity: 'charity', board: 'charity' };
+const MENU_NEXT = { title: ['rider'], howto: ['rider'], roster: ['charity'], charity: [], board: ['rider'], over: ['rider', 'charity'] };
+const bgAsked = new Set();
+function preloadNext(name) {
+  for (const k of MENU_NEXT[name] || []) { if (bgAsked.has(k)) continue; bgAsked.add(k); const im = new Image(); im.decoding = 'async'; im.src = 'art/ui/scene-' + k + '.webp'; }
+}
+const isMenu = (n) => n in MENU_BG;
 /* title */
 function renderTitle() {
   const logo = $('ttl'); logo.textContent = '';
-  // (round 24) the wordmark: a leading all-caps word ("MMG") as a small tracked mark over the name in light type
+  // (round 24) the wordmark: a leading all-caps word ("MMG") as a small mark over the name; [M3-Q] the name on the snow plaque
   const parts = S.title.split(' '); const mark = parts.length > 1 && /^[A-Z0-9&]{2,5}$/.test(parts[0]) ? parts[0] : '';
   if (mark) { logo.append(el('span', 'wm-mark', mark)); logo.append(el('span', 'sr', ' ')); }
-  logo.append(el('span', 'wm-name', mark ? parts.slice(1).join(' ') : S.title));
-  $('ttlTag').textContent = S.tagline; /* shown on the charity screen as its intro line */ $('btnPlay').textContent = S.play; $('btnBoard').textContent = S.leaderboard; $('ttlFoot').textContent = S.footer;
+  logo.append(el('span', 'plq wm-name', mark ? parts.slice(1).join(' ') : S.title));
+  $('ttlKicker').textContent = S.footer || S.tagline; $('ttlKicker').hidden = !(S.footer || S.tagline); // the Christmas line under the plaque
+  $('ttlTag').textContent = S.tagline; /* shown on the charity screen as its intro line */ $('btnPlay').textContent = S.play; $('btnBoard').textContent = S.leaderboard; $('ttlFoot').textContent = S.footer; $('btnHowto').textContent = S.howToTitle;
   const rl = $('ttlRecord'); rl.textContent = '';
   const rec = Board.record();
   if (rec) { rl.append('Record to beat: '); rl.append(el('b', null, fmt(rec.best))); rl.append(' by ' + Board.displayName(rec)); }
@@ -7422,6 +7537,7 @@ function renderRosterSel(scroll) {
   const pv = $('pvPhoto'); pv.textContent = ''; pv.append(riderSpriteLarge(r) || riderPicture(r, 360)); Sprites.want(r.id); // the full-body sprite on the confirmation
   $('pvName').textContent = r.name; $('pvRole').textContent = r.role;
   $('btnRider').textContent = S.confirmRider.replace('{name}', r.name.split(' ').filter((p) => !/^(dr|prof)\.?$/i.test(p))[0] || r.name);
+  placeRiderButton();
   if (scroll) { const t = gridEl.children[App.riderIdx]; if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest' }); }
   snapshotHot();
 }
@@ -7441,31 +7557,16 @@ gridEl.addEventListener('keydown', (e) => {
 function confirmRider() { Sprites.want(currentRider().id); lsSet('mmgride.last', JSON.stringify({ rider: currentRider().id, charity: App.charityId })); show('charity'); }
 $('btnRider').addEventListener('click', confirmRider);
 
-/* preview rider (drawn) */
-const pvCanvas = $('pvRider'); const pvCtx = pvCanvas.getContext('2d');
-const pvScarf = [];
-function drawPreview(t) {
-  const rect = pvCanvas.getBoundingClientRect(); if (rect.width < 2) return;
-  const d = Math.min(2, window.devicePixelRatio || 1); const cw = Math.round(rect.width * d); const ch = Math.round(rect.height * d);
-  if (pvCanvas.width !== cw || pvCanvas.height !== ch) { pvCanvas.width = cw; pvCanvas.height = ch; }
-  pvCtx.setTransform(1, 0, 0, 1, 0, 0); pvCtx.clearRect(0, 0, cw, ch);
-  const sc = Math.min(cw / 90, ch / 110); const L = currentRider().look;
-  pvCtx.setTransform(sc, 0, 0, sc, cw * 0.52, ch - 10 * sc);
-  pvCtx.fillStyle = 'rgba(31,33,64,0.08)'; pvCtx.beginPath(); pvCtx.ellipse(0, 1, 40, 5, 0, 0, TAU); pvCtx.fill();
-  pvCtx.rotate(-0.06);
-  { // a rider with a sprite: its race pose here (the big preview shows the neutral pose); the drawn rider otherwise
-    const id = currentRider().id; Sprites.want(id);
-    if (Sprites.ready(id)) { const m = Sprites.meta(id, 'race'); const n = Sprites.meta(id, 'neutral'); const k = 86 / (n.bbox[3] - n.bbox[1]); const S = Sprites.man.size || 512; pvCtx.rotate(-m.board.angle * Math.PI / 180); pvCtx.drawImage(Sprites.sets.get(id).img.race, -m.board.cx * k, -m.board.cy * k, S * k, S * k); return; }
-  }
-  // waving scarf
-  pvCtx.strokeStyle = L.scarf; pvCtx.lineCap = 'round';
-  for (let i = 0; i < 12; i++) {
-    const x0 = 3 - i * 5.5; const x1 = 3 - (i + 1) * 5.5;
-    const y0 = -48 + Math.sin(t * 6 - i * 0.7) * i * 0.6 + i * 0.6; const y1 = -48 + Math.sin(t * 6 - (i + 1) * 0.7) * (i + 1) * 0.6 + (i + 1) * 0.6;
-    pvCtx.lineWidth = lerp(6, 3, i / 12); pvCtx.beginPath(); pvCtx.moveTo(x0, y0); pvCtx.lineTo(x1, y1); pvCtx.stroke();
-  }
-  drawRiderBody(pvCtx, L, { crouch: 3 + Math.sin(t * 2) * 1.5, tuck: 0, t, arms: 0 });
+/* [M3-Q] one CONTINUE button: in the stage on a wide screen, under the tray on a phone held upright (moved, not copied, so
+   its id, focus order and tests stay the same) */
+const phoneMQ = window.matchMedia ? window.matchMedia('(orientation: portrait) and (max-width: 720px)') : null;
+function placeRiderButton() {
+  const b = $('btnRider'); const host = phoneMQ && phoneMQ.matches ? document.querySelector('#scr-roster .bottombar') : document.querySelector('#scr-roster .rs-go');
+  if (host && b.parentNode !== host) host.append(b);
 }
+if (phoneMQ) { const f = () => placeRiderButton(); if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', f); else if (phoneMQ.addListener) phoneMQ.addListener(f); }
+// [M3-Q] the role line on the nameplate: config showRoleLine (shown by default)
+if (CFG.showRoleLine === false) document.documentElement.dataset.role = 'off';
 
 /* charity */
 const charEl = $('charities');
@@ -7479,11 +7580,13 @@ function renderCharity() {
     const b = el('button', 'charity'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', App.charityId === c.id ? 'true' : 'false');
     b.tabIndex = (App.charityId ? App.charityId === c.id : c === CHARITIES[0]) ? 0 : -1;
     b.style.setProperty('--c', c.color);
+    const ic = el('span', 'ci'); ic.setAttribute('aria-hidden', 'true'); ic.style.backgroundImage = 'url(art/ui/icon-' + c.icon + '.svg)'; b.append(ic); // [M3-Q] the card's picture
     b.append(el('span', 'cn', c.name)); if (c.blurb) b.append(el('span', 'cb', c.blurb));
     b.addEventListener('click', () => { App.charityId = c.id; Sound.click(); renderCharity(); const n = charEl.children[CHARITIES.indexOf(c)]; if (n) n.focus(); snapshotHot(); });
     charEl.append(b);
   });
   $('btnStart').disabled = !App.charityId;
+  { const ch = CHARITY_BY_ID[App.charityId]; $('charBlurb').textContent = ch ? ch.blurb : S.tagline; } // [M3-Q] the chosen charity's line under the cards (the tagline before a choice)
 }
 charEl.addEventListener('keydown', (e) => {
   const dirs = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }; if (!(e.key in dirs)) return;
@@ -7510,7 +7613,7 @@ $('btnStart').addEventListener('click', beginFromCharity);
     sel.append(new Option('Normal start (' + BIOME[BIOME_ORDER[0]].name + ')', ''));
     BIOME_IDS.forEach((id) => sel.append(new Option(BIOME[id].name, id)));
     sel.value = App.startBiome;
-    sel.addEventListener('change', () => { App.startBiome = BIOME[sel.value] ? sel.value : ''; lsSet('mmgride.start', App.startBiome); sels.forEach((o) => { o.value = App.startBiome; }); });
+    sel.addEventListener('change', () => { App.startBiome = BIOME[sel.value] ? sel.value : ''; lsSet('mmgride.start', App.startBiome); sels.forEach((o) => { o.value = App.startBiome; }); Art.prime(startScene()); if (demo && DEMO_BEHIND[App.screen]) resetWorld(currentRider().look, true); }); // [M3-E] the chosen scene's art first
     sel.addEventListener('keydown', (e) => e.stopPropagation()); // arrow keys and Space belong to the list here
   });
 })();
@@ -7525,7 +7628,12 @@ function renderOver(r, res, prevRecord) {
   $('overSub').textContent = rider.name + (ch ? ' · riding for ' + ch.name : '');
   $('overScore').textContent = fmt(r.score);
   const st = $('overStats'); st.textContent = '';
-  [['Distance', fmt(r.metres) + ' m'], ['Hearts', String(r.hearts)], ['Flips', String(r.flips)]].forEach(([k, v]) => { const s = el('div', 'stat'); s.append(el('dt', null, k)); s.append(el('dd', null, v)); st.append(s); });
+  // [M3-Q] [M3-N] the score breakdown: distance, hearts (with the highest multiplier reached), tricks; each with its points
+  const hp = r.heartPts != null ? r.heartPts : r.hearts * SCORE.heart; const tp = r.tricks != null ? r.tricks : Math.max(0, r.score - hp - (r.distPts || r.metres));
+  const row = (k, sub, v, lv) => { const s = el('div', 'stat'); const dt = el('dt', null, k); if (sub) dt.append(el('small', null, sub)); s.append(dt); const dd = el('dd', null, v); if (lv) dd.append(lv); s.append(dd); st.append(s); };
+  row('Distance', fmt(r.metres) + ' m', fmt(r.distPts != null ? r.distPts : r.metres));
+  row('Hearts', r.hearts + (r.hearts === 1 ? ' heart' : ' hearts'), fmt(hp), r.lvMax > 1 ? el('span', 'lvtag', 'best ×' + r.lvMax) : null);
+  row('Tricks', r.flips + (r.flips === 1 ? ' flip' : ' flips'), fmt(tp));
   { const rc = $('overReached'); rc.textContent = ''; rc.append('Reached '); rc.append(el('b', null, r.biome)); if (r.biomes > 1) rc.append(' · ' + r.biomes + ' places'); }
   const bd = $('overBadges'); bd.textContent = ''; const note = $('overNote'); note.textContent = '';
   if (!res) { note.textContent = 'Saving…'; }
@@ -7540,6 +7648,14 @@ function renderOver(r, res, prevRecord) {
     note.textContent = res.note || (Board.mode === 'local' ? 'Saved on this device only.' : '');
   }
   $('btnAgain').textContent = S.rideAgain; $('btnChange').textContent = S.changeRider; $('btnOverBoard').textContent = S.leaderboard;
+  renderDonate($('overDonate'), r.charity);
+}
+// [M3-Q] the donation split as it stands (small bars with the charities' pictures), on the end sheet
+function renderDonate(host, mine) {
+  host.textContent = ''; if (!Board.entries.length) return; const { per } = Board.split();
+  host.append(el('div', 'dl', S.donationTitle));
+  CHARITIES.forEach((c) => { const pct = per[c.id] || 0; const d = el('div', 'dbar'); const ic = el('span', 'ic'); ic.style.backgroundImage = 'url(art/ui/icon-' + c.icon + '.svg)'; d.append(ic);
+    d.append(el('span', 'nm', c.name + (c.id === mine ? ' (yours)' : ''))); d.append(el('span', 'pc', pct + ' %')); d.append(el('span', null)); const tr = el('span', 'tr'); const f = el('i'); f.style.width = clamp(pct, 0, 100) + '%'; tr.append(f); d.append(tr); host.append(d); });
 }
 $('btnAgain').addEventListener('click', () => startRun());
 $('btnChange').addEventListener('click', () => show('roster'));
@@ -7573,7 +7689,7 @@ function renderBoard() {
   const money = (pct) => { if (DONATION.pot == null) return ''; try { return ' · ' + new Intl.NumberFormat('de-CH', { style: 'currency', currency: DONATION.currency, maximumFractionDigits: 0 }).format(DONATION.pot * pct / 100); } catch (e) { return ' · ' + DONATION.currency + ' ' + fmt(DONATION.pot * pct / 100); } };
   CHARITIES.forEach((c) => {
     const pct = per[c.id] || 0; const row = el('div', 'sbar'); row.style.setProperty('--c', c.color);
-    const top = el('div', 'top'); top.append(el('span', null, c.name)); top.append(el('span', null, pct + ' %' + money(pct))); row.append(top);
+    const top = el('div', 'top'); const nm = el('span', null); const ic = el('i'); ic.style.backgroundImage = 'url(art/ui/icon-' + c.icon + '.svg)'; nm.append(ic); nm.append(c.name); top.append(nm); /* [M3-Q] with the card's picture */ top.append(el('span', null, pct + ' %' + money(pct))); row.append(top);
     const tr = el('div', 'track'); const fill = el('div', 'fill'); fill.style.width = clamp(pct, 0, 100) + '%'; tr.append(fill); row.append(tr); sp.append(row);
   });
   if (open > 0) { const row = el('div', 'sbar'); const top = el('div', 'top'); top.append(el('span', null, 'Not yet assigned')); top.append(el('span', null, open + ' %' + money(open))); row.append(top); sp.append(row); }
@@ -7587,6 +7703,27 @@ $('btnOverBoard').addEventListener('click', () => { boardBackTo = 'over'; });
 $('boardBack').addEventListener('click', () => show(boardBackTo === 'over' && App.lastRun ? 'over' : 'title'));
 $('btnBoardPlay').addEventListener('click', () => show('roster'));
 $('btnPlay').addEventListener('click', () => show('roster'));
+$('btnHowto').addEventListener('click', () => show('howto'));
+$('btnHowtoPlay').addEventListener('click', () => show('roster'));
+/* [M3-Q] how to play: the controls (keyboard or touch, as this device has), the hearts multiplier, the power-ups */
+function renderHowto() {
+  $('howtoH').textContent = S.howToTitle; $('btnHowtoPlay').textContent = S.play;
+  const g = $('howtoGrid'); g.textContent = '';
+  const ico = (d) => '<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  const cards = TOUCH ? [
+    ['Race and jump', ico('<path d="M5 24 L27 14"/><path d="M9 12 l4 -5 l4 5"/>'), 'Hold the screen to race. Let go to jump: the longer the race, the bigger the jump.'],
+    ['Brake', ico('<path d="M19 8 L11 16 L19 24"/><path d="M23 8 v16"/>'), 'Hold the brake button (bottom left) to slow down. It also cancels a jump you were holding for.'],
+    ['Flips and grabs', ico('<path d="M8 18 a8 8 0 1 1 8 8"/><path d="M5 15 l3 3 l3 -3"/>'), 'In the air: hold the brake button to backflip, tap it to grab. Land with the board flat on the snow.']
+  ] : [
+    ['Race and jump', ico('<path d="M5 24 L27 14"/><path d="M9 12 l4 -5 l4 5"/>'), 'Hold <kbd>Space</kbd> (or <kbd>↑</kbd> <kbd>W</kbd>) to race. Let go to jump: the longer the race, the bigger the jump.'],
+    ['Brake', ico('<path d="M19 8 L11 16 L19 24"/><path d="M23 8 v16"/>'), 'Hold <kbd>←</kbd> to slow down. It also cancels a jump you were holding for.'],
+    ['Flips and grabs', ico('<path d="M8 18 a8 8 0 1 1 8 8"/><path d="M5 15 l3 3 l3 -3"/>'), 'In the air: <kbd>←</kbd> backflip, <kbd>→</kbd> front flip, <kbd>↓</kbd> grab. Land with the board flat on the snow.']
+  ];
+  cards.push(['Hearts multiplier', ico('<path d="M16 26 s-9 -5.5 -11 -11 C3.5 10.5 6 6.5 10 6.5 c2.6 0 4.6 1.5 6 3.4 c1.4 -1.9 3.4 -3.4 6 -3.4 c4 0 6.5 4 5 8.5 C25 20.5 16 26 16 26z"/>'), 'Tricks fill the gauge under the ×. Full: every heart is worth more, up to ×5. Keep tricking or it drains on the snow.']);
+  cards.push(['Shield and magnet', ico('<path d="M16 4 c5 1.5 9 1.5 10 2 c0 9 -3 16 -10 21 c-7 -5 -10 -12 -10 -21 c1 -0.5 5 -0.5 10 -2z"/>'), 'The shield shatters an obstacle (not a hole). The magnet pulls hearts to you.']);
+  cards.push(['Ride for a cause', ico('<path d="M4 26 L13 10 L18 18 L21 14 L28 26z"/>'), TOUCH ? 'Pause with the button top right. Your best run counts for your charity on the board.' : '<kbd>Esc</kbd> pauses, <kbd>Tab</kbd> freezes the picture. Your best run counts for your charity on the board.']);
+  for (const [h, icon, txt] of cards) { const c = el('div', 'card'); const hh = el('h3'); hh.innerHTML = icon; hh.append(h); c.append(hh); const p = el('p'); p.innerHTML = txt; c.append(p); g.append(c); } // (fixed text of this file only)
+}
 document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => show(b.dataset.back)));
 Board.onChange(() => {
   if (App.screen === 'board') renderBoard();
@@ -7663,7 +7800,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (App.screen === 'pause' && (e.key === 'Escape' || e.key === 'p' || e.key === 'P')) { e.preventDefault(); resume(); return; }
   if (e.key === 'Escape') {
-    const back = { roster: 'title', charity: 'roster', board: boardBackTo === 'over' && App.lastRun ? 'over' : 'title' }[App.screen];
+    const back = { roster: 'title', charity: 'roster', howto: 'title', board: boardBackTo === 'over' && App.lastRun ? 'over' : 'title' }[App.screen];
     if (back && !(e.target && e.target.tagName === 'INPUT' && e.target.value)) { e.preventDefault(); show(back); }
   }
 });
@@ -7688,18 +7825,19 @@ function frame() {
   const still = App.screen === 'ride' && App.frozen; if (still) dt = 0; // review freeze: nothing moves, not even the snowfall
   clock += dt;
   const frozen = Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt); // test-only: stop the simulation for matched screenshots
-  const running = !frozen && !still && App.screen !== 'pause' && !(App.screen === 'ride' && App.paused);
+  const running = !frozen && !still && App.screen !== 'pause' && !(App.screen === 'ride' && App.paused) && !(isMenu(App.screen) && DBG.menuDemo !== true && !DEMO_BEHIND[App.screen]); // [M3-Q] the demo is not run behind the still menus (but see DEMO_BEHIND)
   const lock = Number(DBG.lockstep) > 0 && run && !demo ? Math.min(16, Math.round(Number(DBG.lockstep))) : 0; // [M2-D] test-only: exactly this many fixed steps per drawn frame (game time between two frames fixed, whatever the machine's frame rate; tests/camera.js reads the camera once a frame)
   if (running && lock) { for (let i = 0; i < lock; i++) { if (Number(DBG.freezeAt) > 0 && run.t >= Number(DBG.freezeAt)) break; step(STEP); } acc = 0; } else
   if (running) { acc += dt * (Number(DBG.timeScale) > 0 ? clamp(Number(DBG.timeScale), 0.25, 8) : 1); let n = 0; while (acc >= STEP && n < 200) { if (Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt)) { acc = 0; break; } step(STEP); acc -= STEP; n++; } if (n >= 200) acc = 0; }
   shake = Math.max(0, shake - dt * 30);
-  // (round 25) behind the snow sheet (roster, charity, leaderboard: 97 % opaque) the demo is drawn 10 times a second
-  // instead of every frame; the title, the ride, pause and game over are drawn every frame
-  const sheet = App.screen === 'roster' || App.screen === 'charity' || App.screen === 'board';
-  sheetDt += dt; if (sheet && sheetDt < 0.095 && DBG.sheetFull !== true) return void (App.screen === 'roster' && drawPreview(clock));
-  render(running ? acc / STEP : 1, sheet ? sheetDt : dt, clock); sheetDt = 0;
-  if (App.screen === 'ride') { updateHud(); hudUpgrade(false); hudTone(false); if (running && !demo && !document.hidden) adaptTick(rawMs); }
-  if (App.screen === 'roster') drawPreview(clock);
+  // [M3-Q] the menus (title, how to play, rider choice, charity, leaderboard) stand on still pictures. Behind how to play and the
+  // leaderboard nothing runs; behind the title, rider choice and charity the demo runs unseen (DEMO_BEHIND), drawn 10 times
+  // a second. debug.menuDemo: true brings the old demo back on every menu
+  sheetDt += dt;
+  if (isMenu(App.screen) && DBG.menuDemo !== true && !DEMO_BEHIND[App.screen]) return; // [M3-E] how to play, leaderboard: nothing behind
+  if (isMenu(App.screen) && sheetDt < 0.095) return;
+  render(running ? acc / STEP : 1, isMenu(App.screen) ? sheetDt : dt, clock); sheetDt = 0;
+  if (App.screen === 'ride') { updateHud(); hudUpgrade(false); if (running && !demo && !document.hidden) adaptTick(rawMs); }
 }
 
 // debug/test hook (read-only view of the run)
@@ -7713,7 +7851,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
     t: run && run.t, demo, mode: Board.mode, entries: Board.entries.length, biome: run && run.seg.id, biomeName: run && BIOME[run.seg.id].name, mult: run && biomeMult(), biomesDone: run && run.biomesDone,
     up: R && R.up ? { kind: R.up.kind, t: R.up.t } : null, chain: run && run.chain.pts, callout: run && run.callout ? run.callout.text + ' +' + run.callout.pts : null,
     camS: cam && cam.s, zr: Backdrop.zr, blend: Backdrop.blend ? { A: Backdrop.blend.A, B: Backdrop.blend.B, f: Backdrop.blend.f, con: Backdrop.blend.con && Backdrop.blend.con.type } : null,
-    loopsBuilt: world && world.loopsBuilt, pats: world && world.patLog.slice(-60), art: Object.assign({}, Art.stats), images: Backdrop.drawnImages, litRenders: Backdrop.litRenders || 0,
+    loopsBuilt: world && world.loopsBuilt, pats: world && world.patLog.slice(-60), art: Object.assign({}, Art.stats), standIns: Backdrop.standIns, artWaits: Backdrop.artWaits, /* [M3-E] */ images: Backdrop.drawnImages, litRenders: Backdrop.litRenders || 0,
     stats: run && JSON.parse(JSON.stringify(run.stats)), flags: run && run.flags.length,
     stF: R && world ? (world.structs.filter((q) => R.x > q.x0 - 300 && R.x < q.x1 + 400).map((q) => +((R.x - q.line[0].x) / (q.xEnd - q.line[0].x)).toFixed(3))[0] ?? null) : null, stOn: !!(R && R.att && R.att.p.st), ramp: R && world ? (world.ramps.filter((q) => R.x > q.x0 - 200 && R.x < q.x1).map((q) => Math.round(R.x - q.lipX))[0] ?? null) : null, hz2: R && world ? (world.haz2.filter((q) => (q.fam === 'roll' ? q.x : q.x0 != null ? q.x1 : q.x) > R.x - 40).map((q) => ({ k: q.kind, d: Math.round((q.fam === 'roll' ? q.x : q.x0 != null ? q.x0 : q.x) - R.x), rel: !!q.rel }))[0] || null) : null
   }),
@@ -7745,6 +7883,19 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   },
   contrastImgs: (kind) => { const t = run ? run.t : 0; HIDE.noGlow = true; render(1, 0, t); const a = canvas.toDataURL(); HIDE.kind = kind; render(1, 0, t); const b2 = canvas.toDataURL(); HIDE.kind = null; HIDE.noGlow = false; render(1, 0, t); return [a, b2]; }, // (round 22, tests) the two renders the contrast check compares
   rollScan: (o) => rollScan(o || {}),
+  // [M3-N] (tests) the hearts multiplier: its state, and its rules driven directly (fill, a chain banked or lost, the drain on
+  // the snow for s seconds, a heart taken, the score set to see the HUD keep its layout)
+  gaugeLab: (op, a, b) => {
+    if (!run) return null; const fakeR = { grounded: true, att: null, crashed: false };
+    if (op === 'add') gaugeAdd(a);
+    else if (op === 'lose') gaugeLose();
+    else if (op === 'chain') { for (const [pts, label, cat] of a) addChain(pts, label, cat || undefined); if (b === 'lost') loseChain('Test', 0, 0); else bankChain(0, 0); }
+    else if (op === 'drain') { const n = Math.round(a * 120); for (let i = 0; i < n; i++) { run.t += STEP; gaugeStep(fakeR, STEP); } }
+    else if (op === 'heart') { for (let i = 0; i < (a || 1); i++) takeHeart({ counted: true }, 0, 0); }
+    else if (op === 'score') { run.score = a; }
+    else if (op === 'set') { run.lv = a; run.gauge = b || 0; }
+    return { lv: run.lv, gauge: +run.gauge.toFixed(3), size: gaugeSize(run.lv), fill: +gaugeFill().toFixed(4), heartPts: run.heartPts, hearts: run.hearts, lvMax: run.stats.lvMax, heartsAt: run.stats.heartsAt.slice(), need: GAUGE.need.slice(), drain: GAUGE.drain.slice(), demo, chain: run.chain.pts };
+  },
   // (round 26, tests) every rolling thing of the world as it is now, and the view's left and right edge in world px
   rolls: () => (world ? { roll: { view: ROLL.view, behind: ROLL.behind }, view: [cam.x - W / 2 / cam.s, cam.x + W / 2 / cam.s], rx: R ? R.x : 0, zoom: cam.s / baseScale(), list: world.haz2.filter((o) => o.fam === 'roll').map((o) => ({ k: o.kind, x: o.x, x0: o.x0, meet: o.meet, r: o.r, D: o.D, share: o.k, rel: !!o.rel, passed: !!o.passed, gone: !!o.gone, smashed: !!o.smashed, vx: o.vx || 0, rot: o.rot || 0 })) } : null),
   giantTrial: (p) => giantTrial(p || {}),
@@ -7942,7 +8093,8 @@ function start(data) {
   Backdrop.init();
   renderHelp();
   resize();
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => resize()).observe(canvas); else window.addEventListener('resize', resize);
+  const onResize = () => { resize(); if (App.screen === 'ride' || App.screen === 'pause') measureHud(); }; // [M3-Q] the HUD boxes follow the size
+  if (typeof ResizeObserver === 'function') new ResizeObserver(onResize).observe(canvas); else window.addEventListener('resize', onResize);
   resetWorld(currentRider().look, true);
   Board.init();
   const target = ['title', 'roster', 'charity', 'board'].includes(data.screen) ? data.screen : 'title';
@@ -8211,6 +8363,6 @@ function layoutAudit(seed, toX, biome) {
   for (const it of w.items) { const g = w.ry(it.x); if (!w.gapAt(it.x) && it.y > g - 20) add('item in the snow', it.x, it.kind); if (w.obs.some((o) => Math.abs(o.x - it.x) < o.w * 0.5 + 20 && it.y > w.ry(o.x) - o.h - 20)) add('item inside a hazard', it.x, it.kind); const fp = w.paths.find((q) => FURNITURE.has(q.kind) && it.x > q.bx0 - 20 && it.x < q.bx1 + 20 && it.y > q.yAtX(clamp(it.x, q.bx0, q.bx1)) - 10 && it.y < g); if (fp) add('item inside furniture', it.x, fp.kind); }
   return { n: { decor: standing.length, obs: w.obs.length, paths: w.paths.length, hearts: w.hearts.length, items: w.items.length, cons: w.cons.length, structs: w.structs.length, haz2: w.haz2.length }, bad };
 }
-// (round 24) the canvas popups and callouts use Jost: ask for it early so the first popup does not draw in the fallback
-try { if (document.fonts && document.fonts.load) { document.fonts.load("500 20px Jost"); document.fonts.load("400 20px Jost"); } } catch (e) { /* fall back cleanly */ }
+// (round 24) the canvas popups and callouts: ask for their font early so the first popup does not draw in the fallback ([M3-Q] Rubik)
+try { if (document.fonts && document.fonts.load) { document.fonts.load("700 20px Rubik"); document.fonts.load("500 20px Rubik"); } } catch (e) { /* fall back cleanly */ }
 })();

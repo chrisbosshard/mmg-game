@@ -373,7 +373,7 @@ function drawSkiJump(st, P, t) {
   // the take-off table's edge, and the K-line across the landing hill (red: the Pro one; blue: the easy one)
   ctx.fillStyle = RIDE; ctx.fillRect(e.x - 4, e.y - 2, 6, 22);
   if (st.k) { const k = st.k; const ky = w.ry(k); ctx.save(); ctx.translate(k, ky); ctx.rotate(Math.atan(w.slope(k))); ctx.fillStyle = st.hard ? 'rgba(220,60,50,0.85)' : 'rgba(60,110,210,0.8)'; ctx.fillRect(-4, -3, 8, 12); ctx.restore();
-    ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : 'rgb(52,96,190)'; ctx.fillRect(k - 2, ky - 56, 4, 56); ctx.fillRect(k - 2, ky - 58, 26, 18); ctx.fillStyle = '#fff'; ctx.font = "500 14px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', k + 11, ky - 49); }
+    ctx.fillStyle = st.hard ? 'rgb(200,52,44)' : 'rgb(52,96,190)'; ctx.fillRect(k - 2, ky - 56, 4, 56); ctx.fillRect(k - 2, ky - 58, 26, 18); ctx.fillStyle = '#fff'; ctx.font = "700 14px Rubik, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', k + 11, ky - 49); }
 }
 function drawShip(st, P, t) {
   const w = world; const L = st.line; const hull = rgbStr(mixRgb([70, 58, 62], P.deep, 0.35)); const hullHi = rgbStr(mixRgb([150, 64, 56], P.dark, 0.3)); const wood = rgbStr(mixRgb([150, 116, 86], P.mid, 0.3)); const mast = rgbStr(mixRgb([110, 84, 64], P.deep, 0.3));
@@ -536,9 +536,9 @@ function rampLanding(r) {
   if (st && !st.metCounted) { st.metCounted = true; const mb = run.stats.metBy || (run.stats.metBy = {}); mb[st.id] = (mb[st.id] || 0) + 1; } // (round 23) big jumps flown, per run
   if (st) run.stats.rampLast = { id: st.id, air: +r.airT.toFixed(2), need: +st.air.toFixed(2), jumped: !!r.jumped, v: Math.round(r.preS || 0), x: Math.round(r.x - st.lipX), k: km };
   if (st && km != null) { const ok = km >= (st.hard ? 0 : -15); const b2 = ok ? SCORE.struct * (st.hard ? 2 : 1) + Math.max(0, km) * 2 : 0; const nm2 = 'K' + (km >= 0 ? '+' : '\u2212') + Math.abs(km) + ' m \u00b7 ' + r.airT.toFixed(1) + ' s';
-    if (ok) { run.stats.structs.skiHill = (run.stats.structs.skiHill || 0) + 1; addChain(b2, (st.hard ? 'Pro ski jump ' : 'Ski jump ') + nm2); } callout((ok && st.hard ? 'Pro ' : '') + nm2, b2); return; }
+    if (ok) { run.stats.structs.skiHill = (run.stats.structs.skiHill || 0) + 1; addChain(b2, (st.hard ? 'Pro ski jump ' : 'Ski jump ') + nm2, 'struct'); } callout((ok && st.hard ? 'Pro ' : '') + nm2, b2); return; }
   if (!st || r.airT < st.air) return; const b = SCORE.struct * (st.hard ? 2 : 1); const nm = (st.hard ? 'Pro huge ramp ' : 'Huge ramp ') + r.airT.toFixed(1) + ' s';
-  run.stats.structs.megaRamp = (run.stats.structs.megaRamp || 0) + 1; run.stats.rampAir = Math.max(run.stats.rampAir || 0, +r.airT.toFixed(2)); addChain(b, nm); callout(nm, b);
+  run.stats.structs.megaRamp = (run.stats.structs.megaRamp || 0) + 1; run.stats.rampAir = Math.max(run.stats.rampAir || 0, +r.airT.toFixed(2)); addChain(b, nm, 'struct'); callout(nm, b);
 }
 // (round 23) the Oslo hill, drawn in code: the in-run stands on a steel lattice tower above a hillside far below (the space
 // under the in-run is painted as distance, the tower's legs and braces in front of it), a start hut at the top, the
@@ -567,7 +567,7 @@ function rampPosts(st) {
   return (st.posts = out);
 }
 function drawRampBack(st, P, t) {
-  const steel = backTone(P, st.style === 'oslo' ? mixRgb([70, 86, 104], P.deep, 0.35) : mixRgb(P.deep, P.dark, 0.4), 0.3); const F = "px Jost, 'Avenir Next', 'Segoe UI', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const steel = backTone(P, st.style === 'oslo' ? mixRgb([70, 86, 104], P.deep, 0.35) : mixRgb(P.deep, P.dark, 0.4), 0.3); const F = "px Rubik, 'Segoe UI', Arial, system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const p of rampPosts(st)) {
     const foot = p.gy + POST_FOOT;
     switch (p.kind) {

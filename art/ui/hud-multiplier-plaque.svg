@@ -1,0 +1,13 @@
+<svg width="134" height="96" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 134 96">
+  <title>Korallfarbene Schneeplakette für den Multiplikator</title>
+  <defs><linearGradient id="snow" x2="0" y2="1" gradientUnits="objectBoundingBox">
+  <stop stop-color="#fffaf0"/><stop offset="0.51" stop-color="#f8eee0"/><stop offset="1" stop-color="#d4d5d3"/>
+</linearGradient>
+<linearGradient id="orange" x2="0" y2="1" gradientUnits="objectBoundingBox">
+  <stop stop-color="#df774d"/><stop offset="0.57" stop-color="#e98559"/><stop offset="1" stop-color="#f29465"/>
+</linearGradient>
+  </defs>
+<path d="M10 44C11 25 27 17 44 16C62 15 72 10 92 15C110 15 124 26 123 43C125 57 119 73 106 77C91 85 78 77 64 79C48 83 28 78 19 71C11 65 7 54 10 44Z" fill="#453c46" transform="translate(0 10)" opacity=".10"/>
+<path d="M10 44C11 25 27 17 44 16C62 15 72 10 92 15C110 15 124 26 123 43C125 57 119 73 106 77C91 85 78 77 64 79C48 83 28 78 19 71C11 65 7 54 10 44Z" fill="#453c46" transform="translate(0 6)" opacity=".25"/>
+<path d="M10 44C11 25 27 17 44 16C62 15 72 10 92 15C110 15 124 26 123 43C125 57 119 73 106 77C91 85 78 77 64 79C48 83 28 78 19 71C11 65 7 54 10 44Z" fill="#a94f39" /><path d="M10 44C11 25 27 17 44 16C62 15 72 10 92 15C110 15 124 26 123 43C125 57 119 73 106 77C91 85 78 77 64 79C48 83 28 78 19 71C11 65 7 54 10 44Z" fill="url(#orange)" transform="translate(1 -2) scale(.984 .974)"/><path d="M8 42C6 30 14 23 22 17C35 8 50 9 62 7C78 4 90 9 101 14C115 18 122 28 124 37C126 44 121 47 116 42C109 35 104 34 97 35C85 38 83 27 72 28C61 28 53 33 43 31C30 27 24 37 18 40C15 45 9 46 8 42Z" fill="#a46253" transform="translate(0 3)" opacity=".47"/><path d="M8 42C6 30 14 23 22 17C35 8 50 9 62 7C78 4 90 9 101 14C115 18 122 28 124 37C126 44 121 47 116 42C109 35 104 34 97 35C85 38 83 27 72 28C61 28 53 33 43 31C30 27 24 37 18 40C15 45 9 46 8 42Z" fill="url(#snow)" /><path d="M15 32C28 13 56 11 67 11C84 9 106 19 113 27C99 21 88 18 70 18C46 17 24 25 15 32Z" fill="#fffaf2" opacity=".65"/>
+</svg>
