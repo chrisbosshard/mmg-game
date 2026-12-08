@@ -100,6 +100,11 @@ window.GAME_CONFIG = (function () {
     // Review aid: Tab freezes the running game exactly as it is (no menu, no overlay) and Tab again resumes it.
     reviewFreeze: true,
 
+    // Admin inspect mode (scroll through a generated level at your own pace, with overlays): opened by the address
+    // ending in #inspect, Shift+I on the title, or holding the title's name for 2 s. Never shown in the menus, never
+    // submits a score. Set to false to switch it off (e.g. for the launch).
+    inspectMode: true,
+
     // Biome order: this fixed opening sequence first, then a shuffle bag of all the others (afterwards all ten
     // before a repeat, never the same biome twice in a row). Ids: zurich, alps, caverns, oslo, tundra, birch, vienna,
     // gorge, barcelona, volcanic.

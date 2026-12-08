@@ -12,6 +12,7 @@
  *  - a layer is an image strip (config manifest) or a procedural painter.
  * ==================================================================== */
 const BD_PERIOD = 65536; const BD_SLIDE = 0.12; const BD_BLEND = 1500;
+const bdWrap = (v) => v - BD_PERIOD * Math.floor(v / BD_PERIOD); // [M3b]
 const Backdrop = {
   artWaits: 0, standIns: 0, // [M3-E] layer draws that waited for their art (drew nothing) / drew a stand-in although the art was delivered
   rt: [], track: 0, k: 1, V: 720, hy: 0, anchor: 0, zr: 1, log: null, frame: 0, drawnImages: 0,
@@ -22,9 +23,18 @@ const Backdrop = {
       b.foreground.forEach((L, i) => this.rt.push({ b: b.id, L, fg: true, off: 0, i, key: b.id + ':fg' + i }));
     });
   },
-  reset(trackX) { this.track = trackX; for (let i = 0; i < this.rt.length; i++) { this.rt[i].stabItems = null; this.rt[i].onceXL = null; } }, // a new world: nothing carries over
+  // a new world: nothing carries over. [M3b] Not the layers' scroll either: before, each layer kept the offset the menus' demo world had
+  // scrolled it to, so a ride's backdrop (where a foreground tree or a hero building stands) depended on how long the menus showed
+  // (gpuperf part 4 and audit.js's contrast rows moved with it). Now every layer starts as if the world had already scrolled s0 px,
+  // s0 taken from the world's seed: the same seed gives the same backdrop, a new seed a different one
+  s0: 0, abs: false,
+  reset(trackX, seed) {
+    this.track = trackX; this.s0 = seed == null ? 0 : ((seed >>> 0) % 16384) * 2.5;
+    for (let i = 0; i < this.rt.length; i++) { const r = this.rt[i]; r.stabItems = null; r.onceXL = null; r.off = bdWrap((this.s0 + trackX) * r.L.depth); }
+  },
   update(trackX) {
     let d = trackX - this.track; this.track = trackX;
+    if (this.abs) { for (let i = 0; i < this.rt.length; i++) { const r = this.rt[i]; r.off = bdWrap((this.s0 + trackX) * r.L.depth); } this.frame++; return; } // [M3b-K] inspect mode scrolls both ways: the offsets follow the view's place
     if (!(d > 0)) d = 0;
     for (let i = 0; i < this.rt.length; i++) { const r = this.rt[i]; r.off += d * r.L.depth; if (r.off >= BD_PERIOD) r.off -= BD_PERIOD * Math.floor(r.off / BD_PERIOD); }
     if (this.log) { const o = {}; for (let i = 0; i < this.rt.length; i++) o[this.rt[i].key] = this.rt[i].off; this.log.push({ f: this.frame, track: trackX, zr: this.zr, off: o }); if (this.log.length > 40000) this.log.shift(); }

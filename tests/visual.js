@@ -13,9 +13,13 @@ const RIDER_PX = 70;
 (async () => {
   const riderH = []; let lastH = 0; const bad2 = [];
   build(); const srv = await start(8530); const b = await chromium.launch(); const bad = []; const n = { decor: 0, rails: 0, man: 0, haz: 0, nat: 0 }; const kinds = new Set();
+  // [M3b] these rides take a random world each time; its seed is logged with every failure (VSEED=<n> rides that world again,
+  // VONLY=gorge,alps limits the scenes, VLAYOUT=1 stops after this part)
+  const VSEED = Number(process.env.VSEED) > 0 ? Number(process.env.VSEED) : 0; const VONLY = process.env.VONLY ? process.env.VONLY.split(',') : null;
   for (const biome of ['zurich', 'alps', 'caverns', 'oslo', 'tundra', 'birch', 'vienna', 'gorge', 'barcelona', 'volcanic']) {
-    const { page, ctx, errors } = await openGame(b, 8530, { debug: { autopilot: 'safe', startBiome: biome, timeScale: 4 } });
-    await startRide(page);
+    if (VONLY && !VONLY.includes(biome)) continue;
+    const { page, ctx, errors } = await openGame(b, 8530, { debug: Object.assign({ autopilot: 'safe', startBiome: biome, timeScale: 4 }, VSEED ? { seed: VSEED } : {}) });
+    await startRide(page); const seed = (await st(page)).seed; const nb = bad.length;
     for (let i = 0; i < 6; i++) {
       await page.waitForTimeout(1500);
       const a = await page.evaluate(() => window.__mmgDebug.audit());
@@ -29,6 +33,7 @@ const RIDER_PX = 70;
       lastH = a.riderH; for (const h of a.hazards) { n.haz++; kinds.add(h.kind); const share = h.visible / (a.riderH || RIDER_PX); /* against the rider as drawn (sprite or code-drawn body) */ (sizes[h.kind] = sizes[h.kind] || []).push(share); if (share < 0.84 || share > 1.32) bad.push(biome + ' hazard size ' + JSON.stringify(h)); if (!h.onGround) bad.push(biome + ' hazard without ground contact ' + JSON.stringify(h)); if (!DRAWN.includes(h.kind)) bad.push(biome + ' hazard without its own silhouette ' + h.kind); }
     }
     if (errors.length) bad.push(biome + ' console: ' + errors[0]);
+    for (let i = nb; i < bad.length; i++) bad[i] += ' (seed ' + seed + ')'; if (bad.length > nb) console.log(biome + ': ' + (bad.length - nb) + ' failure(s) in the world of seed ' + seed + ' (VSEED=' + seed + ' VONLY=' + biome + ' rides it again)');
     if (lastH && !riderH.includes(lastH)) riderH.push(lastH);
     await ctx.close();
   }
@@ -36,6 +41,7 @@ const RIDER_PX = 70;
   console.log(`checked ${n.decor} decor, ${n.rails} furniture rideables, ${n.man} man-made and ${n.nat} natural hazards, ${n.haz} hazards; kinds ${[...kinds].join(', ')}`);
   assert.deepStrictEqual([...new Set(bad)].slice(0, 20), []);
   console.log('ok foreground in every biome, nothing hanging in the air, decor off the riding line, furniture level, rocks seated, hazards 0.85-1.32x rider');
+  if (process.env.VLAYOUT) { await b.close(); srv.close(); return; }
   // rider share of the view height at rest
   for (const [w, h, lo, hi] of [[1280, 720, 0.06, 0.08], [1612, 822, 0.06, 0.08], [390, 844, 0.045, 0.055]]) {
     const { page, ctx } = await openGame(b, 8530, { debug: { autopilot: 'safe' }, viewport: { width: w, height: h }, touch: w < h });

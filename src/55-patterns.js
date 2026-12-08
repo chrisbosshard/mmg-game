@@ -53,7 +53,7 @@ World.prototype.feature = function () {
   else if (DBG.patterns && listOf(type).find((q) => q.id === DBG.patterns[type])) pick = listOf(type).find((q) => q.id === DBG.patterns[type]);
   else {
     const L0 = listOf(type);
-    const list = L0.filter((q) => q.diff <= d + 0.15 && q.id !== s.lastPat && q.id !== this.lastLine && !(q.late && c.l < 0.25) && !q.chal); // the challenges only by the rule above: the other set pieces keep their turn
+    const list = L0.filter((q) => (q.diff <= d + 0.15 || DBG.allPat) && q.id !== s.lastPat && q.id !== this.lastLine && !(q.late && c.l < 0.25 && !DBG.allPat) && !q.chal); // [M3b-K] DBG.allPat: inspect mode's "everything unlocked" // the challenges only by the rule above: the other set pieces keep their turn
     const pool = list.length ? list : L0;
     const wt = (q) => 1 + (2 + 6 * c.l) * q.diff; // harder patterns more often, much more in the late overdrive
     let tot = 0; pool.forEach((q) => { tot += wt(q); }); let r = this.rng() * tot;

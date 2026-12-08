@@ -172,8 +172,8 @@ for (const [biome, kind, pathKind] of GRIND_SC) {
 // frame against the hazard records the bots steer by: __mmgDebug.warnCheck), nothing else does, none sits on a heart, none is
 // larger than the rider's head allows; a timed piece shows it still and dimmed at rest and pulsing in its tell and while
 // active; config obstacleWarning: false shows none. ----
-const warnWatch = (p, ms) => p.evaluate((ms) => new Promise((res) => { const D = window.__mmgDebug; const t0 = performance.now(); const A = { frames: 0, signs: 0, want: 0, rest: 0, pulse: 0, kinds: {}, missing: [], extra: [], onHeart: [], big: [], minPx: 99, maxPx: 0, zoomMin: 9 };
-  const tick = () => { const c = D.warnCheck(); if (c) { A.frames++; A.signs += c.n; A.want += c.want; A.rest += c.rest; A.zoomMin = Math.min(A.zoomMin, c.zoom); for (const k in c.kinds) A.kinds[k] = (A.kinds[k] || 0) + c.kinds[k]; for (const key of ['missing', 'extra', 'onHeart', 'big']) if (A[key].length < 6) A[key].push(...c[key]);
+const warnWatch = (p, ms) => p.evaluate((ms) => new Promise((res) => { const D = window.__mmgDebug; const t0 = performance.now(); const A = { frames: 0, signs: 0, want: 0, ids: [], rest: 0, pulse: 0, kinds: {}, missing: [], extra: [], onHeart: [], big: [], minPx: 99, maxPx: 0, zoomMin: 9 };
+  const tick = () => { const c = D.warnCheck(); if (c) { A.frames++; A.signs += c.n; A.want += c.want; for (const id of c.ids || []) if (!A.ids.includes(id)) A.ids.push(id); A.rest += c.rest; A.zoomMin = Math.min(A.zoomMin, c.zoom); for (const k in c.kinds) A.kinds[k] = (A.kinds[k] || 0) + c.kinds[k]; for (const key of ['missing', 'extra', 'onHeart', 'big']) if (A[key].length < 6) A[key].push(...c[key]);
     for (const g of D.warns()) { A.minPx = Math.min(A.minPx, g.size); A.maxPx = Math.max(A.maxPx, g.size); if (!g.rest) A.pulse++; } }
     if (performance.now() - t0 > ms || D.state().crashed) return res(A); requestAnimationFrame(tick); }; tick(); }), ms);
 const warnAssert = (A, label) => { for (const key of ['missing', 'extra', 'onHeart', 'big']) assert.deepStrictEqual(A[key], [], label + ': ' + key); };
@@ -194,7 +194,7 @@ for (const biome of ['zurich', 'alps', 'caverns', 'oslo', 'tundra', 'birch', 'vi
   }, { viewport: { width: vw, height: vh }, touch: vw < vh });
 }
 sc('warning sign: config obstacleWarning false shows none', { autopilot: 'safe', startBiome: 'zurich', seed: 11, hz2All: true, obstacleWarning: false, timeScale: 2 }, async (p) => {
-  await startRide(p); const A = await warnWatch(p, 8000); assert.strictEqual(A.signs, 0); assert.ok(A.want > 8, 'pieces were met: ' + A.want);
+  await startRide(p); const A = await warnWatch(p, 8000); assert.strictEqual(A.signs, 0); assert.ok(A.ids.length >= 1, `pieces were met: ${A.ids.length} distinct (${A.want} piece-frames)`); // [M3b item 5] distinct pieces, not pieces x frames (that counted frames: one bollard in 10 of 10 measured runs of v32 and v33/M3b, 6 to 17 piece-frames, so '> 8' failed on slow frames)
 });
 // ---- round 17: the board's sound stops in the air (and in a crash) and comes back on landing; the grind only on rails ----
 sc('sound: riding noise 0 within 0.15 s of take-off, back within 0.15 s of landing, grind only on rails, silent in a crash and while frozen', { autopilot: 'safe', startBiome: 'zurich', patterns: { S: 'benchHop' }, timeScale: 1 }, async (p) => {
@@ -536,10 +536,10 @@ sc('rider sprite: without the extra pose files (404) the rider falls back (neutr
   await startRide(p); const r = await poseWatch(p, 's.att === "slopeRail" && seen.size >= 1 && s.t > 4');
   console.log(`  without the extra poses (404): loaded ${JSON.stringify(r.opt)}, poses ${r.seen.join(', ')}`); assert.deepStrictEqual(r.opt, []); assert.ok(!r.seen.includes('grind') && r.seen.includes('neutral'));
 });
-sc('heart arcs: the autopilot judges the jump and collects >= 80 % of each arc', { autopilot: 'safe', startBiome: 'alps', calm: 20, patterns: { J: 'kicker', B: 'cruise', A: 'bigKicker' }, timeScale: 2 }, async (p) => {
+sc('heart arcs: the autopilot judges the jump and collects >= 80 % of each arc', Object.assign({ autopilot: 'safe', startBiome: 'alps', calm: 20, patterns: { J: 'kicker', B: 'cruise', A: 'bigKicker' }, timeScale: 2 }, Number(process.env.ARCSEED) > 0 ? { seed: Number(process.env.ARCSEED) } : {}), async (p) => {
   await startRide(p); const s = await until(p, (q) => (q.stats.arcPassed || 0) >= 40 || q.t > 40, { label: 'arcs', ms: 70000 });
   const share = (s.stats.arcHearts || 0) / Math.max(1, s.stats.arcPassed || 0);
-  console.log(`  arc hearts ${s.stats.arcHearts} of ${s.stats.arcPassed} (${(share * 100).toFixed(0)} %), full arcs ${s.stats.arcsFull || 0} of ${s.stats.arcsSeen}`);
+  console.log(`  arc hearts ${s.stats.arcHearts} of ${s.stats.arcPassed} (${(share * 100).toFixed(0)} %), full arcs ${s.stats.arcsFull || 0} of ${s.stats.arcsSeen} (world seed ${s.seed}, ride t ${s.t.toFixed(1)} s; [M3b] the seed is random per run: ARCSEED=<n> rides that world again)`);
   const done = (s.arcTally || []).slice(0, -1); // every arc the rider has passed (the last one may still be under way)
   const per = done.map((q) => q[0] / Math.max(1, q[1])); const weak = per.filter((f) => f < 0.8).length;
   console.log(`  per arc: ${done.map((q) => q[0] + '/' + q[1]).join(' ')}; under 80 %: ${weak}`);
@@ -585,7 +585,8 @@ sc('hearts multiplier: the gauge fills by trick value (different tricks more, Cl
   g = await GL(p, 'add', 1); assert.strictEqual(g.lv, 2, 'x2 at ' + need[0]); assert.strictEqual(g.gauge, 0, 'the gauge starts over');
   g = await GL(p, 'add', need[1] + need[2] + need[3] + 5000); assert.strictEqual(g.lv, 5, 'x5'); assert.ok(g.gauge <= g.size, 'capped at x5 with a full gauge'); assert.strictEqual(g.lvMax, 5);
   const toasts = await p.evaluate(() => window.__mmgToasts.filter((m) => /^level: /.test(m))); assert.ok(toasts.includes('level: 2') && toasts.includes('level: 5'), 'a callout on each level up: ' + toasts);
-  assert.strictEqual(await p.evaluate(() => document.querySelector('#hudLv').textContent), 'Hearts ×5', 'the level-up callout under the multiplier');
+  { const L = await p.evaluate(() => { const e = document.querySelector('#lvStamp'); return { shown: !e.hidden, n: e.querySelector('.n').textContent, tag: e.querySelector('.tag').textContent, k: e.querySelectorAll('.in').length }; }); // [M3b] the level-up stamp (it replaced the small tag under the badge)
+    assert.deepStrictEqual(L, { shown: true, n: '×5', tag: 'Max', k: 1 }, 'the level-up stamp in the middle reads x5 Max, one stamp (the newer replaces the older)'); }
   // hearts: 5 x the level when taken
   const h0 = await GL(p, 'set', 1, 0); let want = h0.heartPts;
   for (const lv of [1, 2, 3, 4, 5, 3]) { await GL(p, 'set', lv, 0); g = await GL(p, 'heart', 2); want += 2 * 5 * lv; }

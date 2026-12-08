@@ -120,7 +120,8 @@ button { cursor: pointer; }
 .menu[data-bg="rider"] { background-image: url(art/ui/scene-rider.webp), var(--sky-fallback); }
 .menu[data-bg="charity"] { background-image: url(art/ui/scene-charity.webp), var(--sky-fallback); }
 @media (prefers-reduced-motion: reduce) {
-  .screen, .card, .banner, .toast, .hud-hint, .hud-lv, .btn { animation: none !important; transition: none !important; }
+  .screen, .card, .banner, .toast, .hud-hint, .btn { animation: none !important; transition: none !important; }
+  .lv-stamp .in { animation-name: lvfade; } /* [M3b] no pop: a fade in and out only */
   * { scroll-behavior: auto !important; }
 }
 .topline { display: flex; align-items: center; gap: 12px; flex: none; min-height: 48px; }
@@ -432,9 +433,19 @@ html[data-role="off"] .pv-role { display: none; }
 .hud-mult .gauge { display: block; width: 70%; height: 8px; margin-top: -6px; border-radius: 4px; background: var(--snow); box-shadow: 0 0 0 1.5px rgba(21, 59, 70, 0.55), 0 1px 2px rgba(21, 59, 70, 0.35); overflow: hidden; }
 .hud-mult .gauge i { display: block; height: 100%; background: linear-gradient(90deg, #df774d, var(--coral)); transform-origin: left center; transform: scaleX(0); }
 .hud-mult[data-lv="5"] .gauge i { background: linear-gradient(90deg, #c95a35, #f29465); }
-.hud-lv { position: absolute; left: 50%; top: 100%; margin-top: 6px; transform: translateX(-50%); white-space: nowrap; pointer-events: none; }
-.hud-lv .tag { --th: 30px; font-weight: 900; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; animation: lvpop 1.6s ease-out forwards; }
-@keyframes lvpop { 0% { opacity: 0; transform: translateY(-6px) scale(0.9); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }
+/* [M3b item 6] a level up of the hearts multiplier: a big stamp in the middle (the coral multiplier plaque, its snow letters,
+   a snow ribbon "Hearts" / "Max" under it): in with an overshoot (0.6, 1.15, 1.0 in 250 ms), held, faded out; 1.2 s in all.
+   It replaced the small "Hearts xN" tag under the badge (on a phone it covered the hearts count). The top is set from
+   the HUD's measured height (--lvy); a newer level up replaces the stamp (it is re-made, never stacked) */
+.lv-stamp { position: absolute; left: 50%; top: var(--lvy, 18%); display: flex; flex-direction: column; align-items: center; pointer-events: none; transform: translateX(-50%); z-index: 3; }
+.lv-stamp .in { display: flex; flex-direction: column; align-items: center; transform-origin: 50% 45%; animation: lvstamp 1.2s linear forwards; }
+.lv-stamp .lvp { display: grid; place-items: center; width: clamp(128px, 17vh, 176px); aspect-ratio: 134 / 96; padding-top: 14%; box-sizing: border-box; background: url(art/ui/hud-multiplier-plaque.svg) center / contain no-repeat; filter: drop-shadow(0 4px 10px rgba(122, 53, 36, 0.35)); }
+.lv-stamp .n { font-weight: 900; font-size: clamp(46px, 6.4vh, 64px); line-height: 1; color: var(--snow); -webkit-text-stroke: 3px var(--coral-ink); paint-order: stroke fill; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
+.lv-stamp .tag { --th: 34px; margin-top: -10px; font-weight: 900; font-size: 15px; letter-spacing: 0.12em; text-transform: uppercase; }
+@keyframes lvstamp { 0% { opacity: 0; transform: scale(0.6); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); } 6% { opacity: 1; } 12% { transform: scale(1.15); animation-timing-function: ease-in-out; } 21% { transform: scale(1); } 72% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes lvfade { 0% { opacity: 0; } 10% { opacity: 1; } 72% { opacity: 1; } 100% { opacity: 0; } }
+.hud-mult .lvheart { position: absolute; left: 50%; top: 38%; width: 14px; height: 14px; margin: -7px 0 0 -7px; color: #f6b73c; pointer-events: none; }
+.hud-mult .lvheart svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 0 var(--coral-ink)); }
 .hud-row2 { display: flex; align-items: center; gap: 6px; margin-left: 2px; }
 .htag { --th: 30px; font-size: 12px; }
 .hud-hearts { font-weight: 900; font-variant-numeric: tabular-nums; font-size: 14px; }
@@ -507,6 +518,39 @@ html[data-role="off"] .pv-role { display: none; }
   .sheet-card > .plq { --ph: 50px; }
 }
 @media (max-height: 480px) and (orientation: landscape) { :root { --ph-hud: 40px; } .scheme-help { display: none; } #scr-pause .scheme-help { display: block; } }
+
+/* ---------- [M3b-K] admin inspect mode: a slim, collapsible panel over the live view (src/85-inspect.js) ---------- */
+.screen.insp { padding: 0; overflow: hidden; pointer-events: none; animation: none; background: none; }
+.insp-panel {
+  pointer-events: auto; position: absolute; top: var(--gutter-t); right: var(--gutter-r); width: 330px; max-height: calc(100% - 32px); overflow-y: auto; box-sizing: border-box;
+  background: var(--card); color: var(--teal-ink); border-radius: 18px; border-top: 6px solid var(--snow); box-shadow: 0 6px 18px rgba(21,59,70,0.28);
+  padding: 8px 12px 10px; font-family: var(--font-ui); font-size: 13px; font-weight: 500;
+}
+.insp-head { display: flex; align-items: center; gap: 6px; }
+.insp-h { margin: 0; font-weight: 900; font-size: 16px; letter-spacing: 0.02em; text-transform: uppercase; }
+.insp-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: var(--teal-2); font-size: 12px; }
+.insp-panel.collapsed .insp-body { display: none; }
+.insp-row { display: flex; align-items: center; gap: 6px; margin-top: 7px; flex-wrap: nowrap; }
+.insp-row.wrap { flex-wrap: wrap; row-gap: 2px; }
+.insp-row.stage > .sw { margin-left: auto; } /* (the switch keeps to the right when the stage text is long) */
+.insp-row > label:first-child, .insp-row > .lbl { width: 62px; flex: none; font-weight: 700; color: var(--teal-2); font-size: 12px; }
+.insp-row select, .insp-row input[type="number"] { min-width: 0; flex: 1; height: 34px; box-sizing: border-box; border: 2px solid #e2cdb2; border-radius: 10px; background: var(--snow); color: var(--teal-ink); padding: 0 8px; font-weight: 500; }
+.insp-row input[type="number"] { width: 90px; }
+.insp-val { font-weight: 700; white-space: nowrap; }
+.ib { height: 34px; min-width: 34px; box-sizing: border-box; border: 2px solid #e2cdb2; border-radius: 10px; background: var(--snow); color: var(--teal-ink); font-weight: 700; font-size: 12px; padding: 0 9px; cursor: pointer; flex: none; }
+.ib.icon { padding: 0; font-size: 15px; }
+.ib.primary { background: var(--coral); border-color: var(--coral-ink); color: var(--snow); }
+.ib:hover { filter: brightness(1.04); }
+.ib:focus-visible, .insp-row select:focus-visible, .insp-row input:focus-visible, .sw input:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.sw { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: 12px; white-space: nowrap; cursor: pointer; min-height: 30px; }
+.sw input { width: 18px; height: 18px; accent-color: var(--teal); margin: 0; }
+.insp-found { margin-top: 6px; min-height: 16px; font-weight: 700; font-size: 12px; color: var(--teal-2); }
+.insp-help { margin: 6px 0 0; font-size: 11px; color: var(--teal-2); line-height: 1.35; }
+@media (pointer: coarse) { .ib { height: 44px; min-width: 44px; } .insp-row select, .insp-row input[type="number"] { height: 44px; } .sw { min-height: 44px; } }
+@media (max-width: 600px) {
+  .insp-panel { top: auto; bottom: var(--gutter-b); left: var(--gutter-l); right: var(--gutter-r); width: auto; max-height: 50vh; }
+  .insp-row > label:first-child, .insp-row > .lbl { width: 56px; }
+}
 </style>
 
 <div id="app" lang="en">
@@ -517,7 +561,7 @@ html[data-role="off"] .pv-role { display: none; }
       <div class="hud-row">
         <div class="hplq hud-score-plq"><span class="lbl">Score</span><span class="val hud-score" id="hudScore" aria-live="off">0</span></div>
         <div class="hplq hud-best-plq" id="hudBestPlq"><span class="lbl">Best</span><span class="val" id="hudBest">0</span></div>
-        <div class="hud-mult" id="hudMult" data-lv="1" role="img" aria-label="Hearts multiplier ×1"><span class="mxp"><span class="mx" id="hudMultN">×1</span></span><span class="gauge" aria-hidden="true"><i id="hudGauge"></i></span><div class="hud-lv" id="hudLv"></div></div>
+        <div class="hud-mult" id="hudMult" data-lv="1" role="img" aria-label="Hearts multiplier ×1"><span class="mxp"><span class="mx" id="hudMultN">×1</span></span><span class="gauge" aria-hidden="true"><i id="hudGauge"></i></span></div>
       </div>
       <div class="hud-row2">
         <div class="tag htag hud-hearts" id="hudHearts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg><span id="hudHeartsN">0</span></div>
@@ -537,6 +581,7 @@ html[data-role="off"] .pv-role { display: none; }
       <button class="tbtn tb-brake" id="tbBrake" type="button" aria-label="Brake (in the air: backflip)"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M28 13 L17 24 L28 35" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M34 14 v20" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg><span>Brake</span></button>
     </div>
     <div id="bannerHost"></div>
+    <div class="lv-stamp" id="lvStamp" aria-hidden="true" hidden></div>
   </div>
 
   <section class="screen menu" id="scr-title" data-screen="title" data-bg="gameplay" aria-labelledby="ttl">
@@ -663,6 +708,11 @@ html[data-role="off"] .pv-role { display: none; }
       </div>
     </div>
   </section>
+  <!-- [M3b-K] admin inspect mode (src/85-inspect.js): not reachable from the menus; the panel is filled by the script -->
+  <section class="screen insp" id="scr-inspect" data-screen="inspect" aria-label="Inspect mode" hidden>
+    <aside class="insp-panel" id="inspPanel" aria-labelledby="inspH"></aside>
+  </section>
+
 
   <div id="toastHost" aria-live="polite"></div>
 </div>

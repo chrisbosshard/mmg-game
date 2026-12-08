@@ -13,21 +13,22 @@ const TXT = { m: new Map(), frame: 0, ver: 0 };
 // trick callout keep clear of them
 const HUDBOX = { lW: 470, lH: 100, rW: 130, rH: 64 };
 if (typeof document !== 'undefined' && document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { TXT.ver++; });
-function textSprite(text, F, lw, alphabetic) { // F: font size, lw: edge width, both in device px
-  const Fq = Math.max(4, Math.round(F * 2) / 2); const key = text + '|' + Fq + '|' + (alphabetic ? 1 : 0) + '|' + TXT.ver; let q = TXT.m.get(key);
+function textSprite(text, F, lw, alphabetic, fill) { // F: font size, lw: edge width, both in device px; fill: the letters' colour (snow)
+  const Fq = Math.max(4, Math.round(F * 2) / 2); const key = text + '|' + Fq + '|' + (alphabetic ? 1 : 0) + '|' + (fill || '') + '|' + TXT.ver; let q = TXT.m.get(key);
   if (!q) {
     if (TXT.m.size > 24) { let old = null; for (const [k2, v] of TXT.m) if (!old || v.used < old[1].used) old = [k2, v]; cvFree(old[1].c); TXT.m.delete(old[0]); }
     const c = document.createElement('canvas'); let g = c.getContext('2d'); const font = `700 ${Fq}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`; g.font = font; const pad = 20 + Math.ceil(lw);
     const tw = g.measureText(text).width; c.width = Math.ceil(tw) + 2 * pad; c.height = Math.ceil(Fq * 1.5) + 2 * pad; g = c.getContext('2d'); g.font = font;
     const ax = c.width / 2; const ay = alphabetic ? pad + Math.round(Fq * 1.1) : c.height / 2; g.textAlign = 'center'; g.textBaseline = alphabetic ? 'alphabetic' : 'middle'; g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = 'rgba(21,59,70,0.8)';
-    g.shadowColor = 'rgba(20,18,48,0.5)'; g.shadowBlur = 8; g.shadowOffsetY = 1; g.strokeText(text, ax, ay); g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetY = 0; g.fillStyle = UI_SNOW; g.fillText(text, ax, ay);
-    q = { c, ax, ay, F: Fq }; TXT.m.set(key, q);
+    g.shadowColor = 'rgba(20,18,48,0.5)'; g.shadowBlur = 8; g.shadowOffsetY = 1; g.strokeText(text, ax, ay); g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetY = 0; g.fillStyle = fill || UI_SNOW; g.fillText(text, ax, ay);
+    q = { c, ax, ay, F: Fq, tw }; TXT.m.set(key, q);
   }
   q.used = TXT.frame; return q;
 }
-// draws text centred on device point (dx, dy) (its middle, or its baseline when alphabetic) at font size F with opacity a
-function drawTextSprite(text, dx, dy, F, lw, a, alphabetic) {
-  const q = textSprite(text, F, lw, alphabetic); const k = F / q.F; ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a;
+// draws text centred on device point (dx, dy) (its middle, or its baseline when alphabetic) at font size F with opacity a;
+// [M3b] pop: an extra scale for an animation (the sprite made at F is blitted larger, never re-made per frame); fill as above
+function drawTextSprite(text, dx, dy, F, lw, a, alphabetic, pop, fill) {
+  const q = textSprite(text, F, lw, alphabetic, fill); const k = F / q.F * (pop || 1); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a;
   if (Math.abs(k - 1) < 0.004) ctx.drawImage(q.c, Math.round(dx - q.ax), Math.round(dy - q.ay)); else ctx.drawImage(q.c, dx - q.ax * k, dy - q.ay * k, q.c.width * k, q.c.height * k);
   ctx.restore();
 }
@@ -1166,7 +1167,7 @@ function drawWorld(P, alpha, t) {
   drawFlags(x0, x1, t);
   drawWarnings(t, x0, x1, s, top + 60); // [M2-O] before the hearts: a heart is never covered
   if (!SKIP.has('hearts')) drawHearts(t, x0, x1, s);
-  drawRider(r, alpha, t);
+  if (!App.inspNoRider) drawRider(r, alpha, t); // [M3b-K] inspect mode: the rider only when asked for
   { // the action the foreground must not cover (screen boxes, CSS px): the rider, and the next hazard or hole within ~1.4 s
     const toS = (x, y) => [W / 2 + (x - cx) * s, H / 2 + (y - cy) * s]; const A = []; const [rx, ry] = toS(r.x, r.y); A.push([rx - 44 * s, ry - 96 * s, rx + 44 * s, ry + 12 * s, 1]);
     const v = Math.max(400, r.att ? r.att.v : Math.hypot(r.vx, r.vy)); for (const q of w.hz) { if (q.x1 < r.x || q.x - r.x > v * 2.2) continue; const gy = w.ry(q.x); const [a0, b0] = toS(q.x - 30, gy - (q.ref && q.ref.h ? q.ref.h : 70) - 20); const [a1, b1] = toS(q.x1 + 40, gy + 30); A.push([a0, b0, a1, b1, q.x - r.x < v * 1.4 ? 1 : 0]); break; } // (pieces fade for it from 2.2 s ahead; it must be clear from 1.4 s)
@@ -1198,18 +1199,35 @@ function drawWorld(P, alpha, t) {
     ctx.fillStyle = UI_SCARF; ctx.fillRect(tx - 12 / s, ty + fs * 0.55, 24 / s, 2 / s); // the scarf hairline under the running chain
   }
   ctx.restore();
-  // the trick callout, in screen space next to the rider so it stays legible at any zoom
+  // the trick callout, in screen space so it stays legible at any zoom. [M3b item 7] (the user: make the tricks more obvious in
+  // the middle of the screen as soon as they are finished) centred, in the upper middle (its name's baseline at 33 % of the
+  // height), 1.5x the old size (shrunk to fit a phone's width, never cut), a quick pop (1.25 -> 1 in 150 ms), the points
+  // under it in the scarf colour with the scene's trick multiplier, held 1.4 s, then up and out. Kept clear of the HUD, the
+  // scene banner, the level-up stamp (the stamp wins: the callout goes just under it) and the rider. On a GPU canvas the
+  // two cached text sprites are only scaled and faded (never re-made per frame).
   if (run && run.callout && !demo && !SKIP.has('ui')) {
-    const c = run.callout; const a = 1 - clamp((c.t - 1.1) / 0.5, 0, 1); const pop = 1; // (round 24) no pop
-    const rx = (r.x - cx) * s + W / 2; const ry = Math.max(W < H ? Math.max(128, HUDBOX.lH + 40) : 70, (r.y - cy) * s + H / 2 - Math.max(150 * s + 44, H * 0.26) - c.t * 16); // (round 17) well above the rider and the line ahead, also on a phone
-    const size = clamp(Math.round(Math.min(W, H) * 0.05), 20, 34) * pop;
-    const ry2 = App.bannerAt && performance.now() - App.bannerAt < 2700 ? Math.min((r.y - cy) * s + H / 2 - 60, Math.max(ry, H * 0.37 + size)) : ry; // under the scene banner while it shows (22-34 % of the height), still above the rider
-    ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
-    const tw = (ctx.font = `700 ${Math.round(size)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`, ctx.measureText(c.text).width); let tx = clamp(clamp(rx + W * 0.12, W * 0.3, W * 0.72), tw / 2 + 10, W - tw / 2 - 10); if (ry2 < HUDBOX.lH + 34 && W > H) tx = Math.min(W - tw / 2 - 10, Math.max(tx, HUDBOX.lW + 16 + tw / 2)); // (round 18) high up: clear of the score block on the left ([M3-Q] its measured size)
-    ctx.font = `700 ${Math.round(size)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`; ctx.lineWidth = 1.75; ctx.strokeStyle = 'rgba(21,59,70,0.8)';
-    if (GPU.on) { drawTextSprite(c.text, tx * DPR, ry2 * DPR, Math.round(size) * DPR, 1.75 * DPR, a, true); drawTextSprite('+' + fmt(c.pts), tx * DPR, (ry2 + size * 0.95) * DPR, Math.round(size * 0.8) * DPR, 1.75 * DPR, a, true); ctx.restore(); return; }
-    softShadow(true); ctx.strokeText(c.text, tx, ry2); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(c.text, tx, ry2);
-    ctx.font = `700 ${Math.round(size * 0.8)}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`; softShadow(true); ctx.strokeText('+' + fmt(c.pts), tx, ry2 + size * 0.95); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText('+' + fmt(c.pts), tx, ry2 + size * 0.95);
+    const c = run.callout; const rm = reduceMotion.matches; const out = clamp((c.t - 1.4) / 0.4, 0, 1); const a = 1 - out;
+    const font = (sz) => `700 ${sz}px Rubik, 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif`;
+    let size = clamp(Math.round(Math.min(W, H) * 0.075), 30, 52); const pTxt = '+' + fmt(c.pts) + (c.m > 1 ? ' ' + multText(c.m) : '');
+    const room = W - 32;
+    if (c.w == null || c.wAt !== size || c.wv !== TXT.ver) { // measured once a callout: a long combo name that does not fit goes on two lines (split at the ' + ' nearest its middle), then shrinks to fit
+      ctx.font = font(size); c.wAt = size; c.wv = TXT.ver; c.lines = [c.text]; c.w = ctx.measureText(c.text).width;
+      if (c.w > room) { const parts = c.text.split(' + '); if (parts.length > 1) { let best = null; for (let k = 1; k < parts.length; k++) { const L = [parts.slice(0, k).join(' + ') + ' +', parts.slice(k).join(' + ')]; const w2 = Math.max(...L.map((q) => ctx.measureText(q).width)); if (!best || w2 < best[1]) best = [L, w2]; } c.lines = best[0]; c.w = best[1]; } } }
+    if (c.w > room) size = Math.max(14, Math.floor(size * room / c.w)); const tw = c.w * size / c.wAt; const ps = Math.round(size * 0.72); const nl = c.lines.length; const lh = size * 1.08; // (line height)
+    let pop = rm ? 1 : 1 + 0.25 * Math.pow(1 - clamp(c.t / 0.15, 0, 1), 2); pop = Math.min(pop, Math.max(1, (W - 8) / Math.max(1, tw))); // (never wider than the screen while it pops)
+    const up = size * 0.82 + (nl - 1) * lh; const down = size * 0.95 + ps * 0.3; // the block above and below the (last) name line's baseline
+    const floor = (W < H || tw / 2 > W / 2 - HUDBOX.lW - 10 ? HUDBOX.lH + 8 : 12) + up; // the HUD
+    let y = Math.max(H * 0.33, floor);
+    if (App.bannerAt && performance.now() - App.bannerAt < 2700) y = Math.max(y, H * 0.37 + size); // under the scene banner while it shows (22-34 % of the height)
+    const rTop = (r.y - cy) * s + H / 2 - 110 * s; const rX = (r.x - cx) * s + W / 2; // the rider on screen
+    if (Math.abs(rX - W / 2) < tw / 2 + 60 && y + down > rTop - 12) y = Math.max(floor, rTop - 12 - down); // above the rider where there is room
+    const L = App.lvStamp; if (L && performance.now() - L.at < 1250) y = Math.max(y, L.bottom + 6 + up); // the level-up stamp wins: just under it
+    y -= out * 36; const x = W / 2;
+    if (GPU.on) { for (let i = 0; i < nl; i++) drawTextSprite(c.lines[i], x * DPR, (y - (nl - 1 - i) * lh * pop) * DPR, size * DPR, 2 * DPR, a, true, pop); drawTextSprite(pTxt, x * DPR, (y + size * 0.95 * pop) * DPR, ps * DPR, 2 * DPR, a, true, pop, UI_SCARF); return; }
+    ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'; ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(21,59,70,0.8)';
+    ctx.translate(x, y); ctx.scale(pop, pop); ctx.font = font(size);
+    for (let i = 0; i < nl; i++) { const ly = -(nl - 1 - i) * lh; softShadow(true); ctx.strokeText(c.lines[i], 0, ly); softShadow(false); ctx.fillStyle = UI_SNOW; ctx.fillText(c.lines[i], 0, ly); }
+    ctx.font = font(ps); softShadow(true); ctx.strokeText(pTxt, 0, size * 0.95); softShadow(false); ctx.fillStyle = UI_SCARF; ctx.fillText(pTxt, 0, size * 0.95);
     ctx.restore();
   }
 }
@@ -1300,7 +1318,7 @@ function render(alpha, dt, t) {
   if (!SKIP.has('world')) drawWorld(P, alpha, t);
   if (!SKIP.has('fg') && !(demo && App.screen === 'title')) drawForeground(t); // (round 24) the demo behind the title has no foreground layer: nothing crosses the wordmark
   const speed = R ? (R.att ? R.att.v : Math.hypot(R.vx, R.vy)) : 0;
-  if (!SKIP.has('weather')) drawWeather(dt, P, R && !R.crashed ? speed : 200, world.biomeAt(cam.trackX));
+  if (!SKIP.has('weather') && !HIDE.noGlow) drawWeather(dt, P, R && !R.crashed ? speed : 200, world.biomeAt(cam.trackX)); // ([M3b] not in the contrast checks' renders (HIDE.noGlow, debug only): the flakes fall in wall time from random places, so a flake on a hazard's edge moved audit rows by up to 3 delta E between runs of the same frozen frame)
   // the board's sound: snow while the board touches snow, the grind while on a rail-like path; silent in the air, in a
   // crash, paused, frozen (Tab) and on the title demo
   const live = !demo && App.screen === 'ride' && !App.paused && !App.frozen && !(Number(DBG.freezeAt) > 0 && run && run.t >= Number(DBG.freezeAt)) && R && !R.crashed;

@@ -57,7 +57,7 @@ function resetWorld(look, isDemo) {
   R.ang = Math.atan(world.slope(0));
   const keep = cam ? cam.spdF : 0;
   cam = { x: 0, y: 0, s: 1, px: 0, py: 0, ps: 1, ready: false, spdF: keep, sx: 0, trackX: 0 };
-  Backdrop.reset(0);
+  Backdrop.reset(0, world.seed); // [M3b] the backdrop's layers start where the seed puts them, not where the menus left them
   particles.length = 0; popups.length = 0; demo = !!isDemo;
   run = {
     t: 0, startX: 0, maxX: 0, hearts: 0, heartPts: 0, tricks: 0, distPts: 0, lastM: 0, flipsTotal: 0, score: 0, metres: 0,
@@ -132,11 +132,11 @@ function gaugeStep(r, dt) {
   if (run.gauge < 0) { if (run.lv > 1) { run.lv--; run.gauge = gaugeSize(run.lv) * GAUGE.dropFill; run.stats.lvDowns = (run.stats.lvDowns || 0) + 1; } else run.gauge = 0; }
 }
 const gaugeFill = () => (run ? clamp(run.gauge / gaugeSize(run.lv), 0, 1) : 0);
-// a trick callout near the rider: "Grab + Backflip ×2 +180"
+// a trick callout (since M3b in the upper middle of the screen): "Grab + Backflip ×2", under it "+180"
 function callout(text, pts) {
   if (demo) return;
   const m = biomeMult();
-  run.callout = { text, pts: Math.round(pts * m), t: 0 };
+  run.callout = { text, pts: Math.round(pts * m), m, t: 0 }; // [M3b] m: the scene's trick multiplier, already in pts (shown after them)
   if (/^Pro /.test(text)) run.stats.pro = (run.stats.pro || 0) + 1; // a hard-form challenge paid out
 }
 
@@ -268,7 +268,7 @@ function step(dt) {
   }
   for (let i = r.trail.length - 1; i >= 0; i--) { r.trail[i].life -= dt; if (r.trail[i].life <= 0) r.trail.splice(i, 1); }
   if (r.trail.length > 40) r.trail.splice(0, r.trail.length - 40);
-  run.chainShowT += dt; if (run.callout) { run.callout.t += dt; if (run.callout.t > 1.6) run.callout = null; }
+  run.chainShowT += dt; if (run.callout) { run.callout.t += dt; if (run.callout.t > 1.85) run.callout = null; } // [M3b] held 1.4 s, then up and out in 0.4 s
   updateScarf(r, dt); updateCamera(dt); updateParticles(dt);
   if (r.x > w.last().x - 5000) w.gen(r.x + 6500);
   if ((run.t * 120 | 0) % 240 === 0) w.prune(r.x - 2200);
@@ -1037,7 +1037,10 @@ function updateCamera(dt) {
 // the snow's height for the camera: averaged around x over +-0.6 s of travel, triangular weights (the frame bends early and
 // gently through a chute's end or a crest), up to xMax (the next take-off), as the rider's middle
 function groundRef(w, x, v, xMax) { const span = Math.max(240, v * 0.6); let sum = 0; let n = 0; for (let k2 = -6; k2 <= 6; k2++) { const xx = x + span * k2 / 6; if (xx > xMax) break; const yy = w.ground(xx); if (Number.isFinite(yy)) { const wt = 7 - Math.abs(k2); sum += yy * wt; n += wt; } } return n ? sum / n - 35 : null; }
-const CAMY = { ground: 0.62, lo: 0.3, hi: 0.68, softLo: 0.36, softHi: 0.6, pre: 0.45, w: 4.2, v: 0.45, a: 1.2, wx: 3.4, ant: 1.0 };
+const CAMY = { ground: 0.62, lo: 0.3, hi: 0.68, softLo: 0.36, softHi: 0.6, pre: 0.45, w: 4.2, v: 0.45, a: 1.2, wx: 3.4, ant: 1.0, rk: 10 };
+// [M3b] rk: how fast the reference's velocity follows the reference (1/s; it was a fixed 10). debug camY overrides CAMY (tests
+// and tuning only: DBGX='{"camY":{"rk":30}}' node tests/camera.js is the variant of the M3b hand-back)
+if (DBG.camY && typeof DBG.camY === 'object') Object.assign(CAMY, DBG.camY);
 function camFollow(r, w, dt, tx, gx, v, loop, pathEnd, portrait) {
   const sH = H / cam.s; const mid = r.y - 35; const air = !r.grounded && !r.att && !r.crashed;
   let ref; let antS = 0;
@@ -1071,7 +1074,7 @@ function camFollow(r, w, dt, tx, gx, v, loop, pathEnd, portrait) {
   if (!cam.wasGround && r.grounded && !r.att) cam.landT = run ? run.t : 0; cam.wasGround = r.grounded && !r.att; const refV0 = cam.refY != null && dt > 0 ? (ref - cam.refY) / dt : 0; cam.refY = ref;
   // the reference's velocity, smoothed and its change limited (the camera never copies a step in it)
   const longAir = air && r.lp && ((cam.dbg && cam.dbg.big) || (cam.air0 && !cam.air0.fromGround) || r.airT + Math.max(0, r.lp.x - r.x) / Math.max(300, Math.abs(r.vx)) >= CAMZ.fallAir); // [M2-D] (verification) not in an ordinary jump off the snow: a hop down a 0.4-view-high drop (0.66-0.74 s in the air) made the camera travel 6 % of the view (Version 31: 4 %); a big air's frame, a flight off a path and any flight of CAMZ.fallAir s or more keep it
-  const aK = longAir && r.lp.y - r.y > 0.3 * sH ? Math.max(1, CAMZ.fall * G0 / (CAMY.a * sH)) : 1; /* [M2-D] in a tall fall (the landing over 30 % of the view height below the rider) the limit is at least CAMZ.fall x gravity: at the closer zoom a falling rider outran the camera (1.2 view heights/s2 is under gravity on screen from 0.63 x base on) */ const aRef = CAMY.a * sH * aK; const refV = cam.refV == null ? refV0 : cam.refV + clamp((refV0 - cam.refV) * Math.min(1, dt * 10), -aRef * dt, aRef * dt); cam.refV = refV; cam.dbgF = { ref: Math.round(ref), mid: Math.round(mid), ant: Math.round(antS) };
+  const aK = longAir && r.lp.y - r.y > 0.3 * sH ? Math.max(1, CAMZ.fall * G0 / (CAMY.a * sH)) : 1; /* [M2-D] in a tall fall (the landing over 30 % of the view height below the rider) the limit is at least CAMZ.fall x gravity: at the closer zoom a falling rider outran the camera (1.2 view heights/s2 is under gravity on screen from 0.63 x base on) */ const aRef = CAMY.a * sH * aK; const refV = cam.refV == null ? refV0 : cam.refV + clamp((refV0 - cam.refV) * Math.min(1, dt * CAMY.rk), -aRef * dt, aRef * dt); cam.refV = refV; cam.dbgF = { ref: Math.round(ref), mid: Math.round(mid), ant: Math.round(antS) };
   const target = ref - (CAMY.ground - 0.5) * sH; // the camera centre that puts the rider's middle at CAMY.ground of the view
   if (cam.vy == null || !cam.ready2) { cam.y = target; cam.vy = refV; cam.vx = 0; cam.ready2 = true; }
   { // vertical: relative state e (camera minus target) and its rate; critically damped, limited in view heights

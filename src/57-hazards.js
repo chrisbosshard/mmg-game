@@ -111,11 +111,12 @@ World.prototype.hz2Over = function (c, kind, def, easy) {
  * group that is drawn (the balcony without its house); mirror: from this art x the support is repeated, mirrored, at the
  * uphill end. path: the path kind (its grind name in PATH_NAMES). Shield: the bubble lifts the rider onto the top
  * (a grind, counted as a deflect); nothing shatters. */
+const GRIND_LEVEL = 0.02; // [M3b] the snow under a grind piece (visual.js allows furniture up to 0.03)
 const GRIND = {
   girder: { top: 40, sag: 0, u0: 60, u1: 540, vLine: 348, mirror: 440, nMax: 8, path: 'grGirder' }, // the lattice girder low over the snow, its columns behind the snow edge
   liftrope: { top: 60, sag: 40, ky: 0.6, u0: 80, u1: 800, vLine: 290, nMax: 6, path: 'grRope' }, // the rope's ends 60 px up at the posts; as delivered it hangs 40 px lower mid-span, drawn at ky of its height: 24 px
   mooringline: { top: 60, sag: 40, ky: 0.6, u0: 80, u1: 840, vLine: 290, nMax: 6, path: 'grRope' },
-  balcony: { top: 56, sag: 0, u0: 68, u1: 470, vLine: 277, crop: [58, 270, 412, 132], nMax: 9, path: 'grBalcony' } // slab, railing and pots only: the slab's foot 5 px into the snow, the railing's top is the line
+  balcony: { top: 56, sag: 0, u0: 68, u1: 470, vLine: 277, crop: [58, 270, 412, 132], nMax: 9, path: 'grBalcony', ow: 1.8 } // slab, railing and pots only: the slab's foot 5 px into the snow, the railing's top is the line
 };
 for (const k in GRIND) { const G = GRIND[k]; G.sec = (G.u1 - G.u0) / 2; if (DBG.ropeSag && G.ky) G.ky = Number(DBG.ropeSag); /* (debug: 1 = the delivered sag, for the comparison pictures) */ G.sagPx = G.sag * (G.ky || 1); }
 // A jump that clears the front face flies on for 250 px (slow) to 1500 px (fast) past it, so a piece only one art section
@@ -124,8 +125,11 @@ for (const k in GRIND) { const G = GRIND[k]; G.sec = (G.u1 - G.u0) / 2; if (DBG.
 // rider's jump over the face lands; each section follows the snow between its own two ends.
 World.prototype.hz2Grind = function (c, kind, def, easy) {
   const G = GRIND[kind]; const sec = G.sec;
-  const xa = this.forcedX(c, c.v * 0.6 + 300); this.runTo(xa - c.v * 0.5, this.flatter(0.22)); this.runTo(xa + 600, this.flatter(0.2));
-  const far = this.jumpLand(c, xa - c.v * 0.3, 0.2); const n = clamp(Math.ceil((far + 200 - xa) / sec), 3, G.nMax); const span = n * sec; const xb = xa + span; this.runTo(xb + 300, this.flatter(0.2));
+  // [M3b] it stands on level snow (GRIND_LEVEL, like every furniture-type rideable): the slope eases out a little before
+  // the take-off (one 220 px ease, done before xa - c.v * 0.5) and stays level to past the downhill end; it was laid on
+  // the 0.2 slope before, so every piece stood on a slope (visual.js: 'furniture on a slope', seen only when a ride met one)
+  const xa = this.forcedX(c, c.v * 0.6 + 300); this.runTo(xa - c.v * 0.5 - 240, this.flatter(0.22)); this.runTo(xa + 600, GRIND_LEVEL);
+  const far = this.jumpLand(c, xa - c.v * 0.3, GRIND_LEVEL); const n = clamp(Math.ceil((far + 200 - xa) / sec), 3, G.nMax); const span = n * sec; const xb = xa + span; this.runTo(xb + 300, GRIND_LEVEL);
   const g = []; for (let i = 0; i <= n; i++) g.push(this.ry(xa + i * sec));
   // the grind line: per section straight between the snow at its two ends (each art section is sheared to that chord), a rope lower mid-span
   const line = (xx) => { const u = clamp((xx - xa) / sec, 0, n - 1e-6); const i = Math.floor(u); const f = u - i; return g[i] + (g[i + 1] - g[i]) * f - (G.top - G.sagPx * 4 * f * (1 - f)); };
@@ -290,7 +294,9 @@ function drawHz2Art(o, P, t, w, hide) {
   if (!o.art || !obstOn(o.scene)) return false; const A = OBST_ART[o.kind]; if (!A) return false; const k = 0.5;
   const rec = (g) => { const r = Art.rec(obstSrc(o.scene, g)); return r && r.vb ? r : null; };
   const put = (g, ux, uy, kk) => { const src = obstSrc(o.scene, g); const vb = Art.rec(src).vb; ctx.save(); ctx.translate((vb[0] - ux) * kk, (vb[1] - uy) * kk); const ok = artPart(src, vb[0], vb[1], vb[2], vb[3], kk); ctx.restore(); return ok; };
-  const ow = Math.max(1.4, 1.5 / ((cam && cam.s) || 1)); // the outline: ~1.5 screen px
+  const ow = Math.max(1.4, 1.5 / ((cam && cam.s) || 1)) * (o.fam === 'grind' && GRIND[o.kind] && GRIND[o.kind].ow || 1); // the outline: ~1.5 screen px
+  // ([M3b] the balcony's x 1.8: its orange top rail and light tile slab stood against Barcelona's warm houses with a hair-thin
+  // edge; audit.js measured its phone edge at 23-24 delta E, under the 25 for delivered art, in every run once the frames repeated)
   let dark = false; // (true while the outline's darkened copies are drawn)
   const outlined = (fn) => { if (ctx.filter !== undefined && !SKIP.has('rim')) { ctx.save(); ctx.filter = 'brightness(0.2) saturate(1.4)'; dark = true; for (const [dx, dy] of [[ow, 0], [-ow, 0], [0, -ow], [0, ow]]) { ctx.save(); ctx.translate(dx, dy); fn(); ctx.restore(); } dark = false; ctx.restore(); ctx.filter = 'none'; } fn(); };
   const count = () => { if (!hide) Art.stats.obstArt = (Art.stats.obstArt || 0) + 1; return true; };

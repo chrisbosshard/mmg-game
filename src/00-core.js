@@ -69,7 +69,7 @@ const STR_DEFAULTS = {
   rideAgain: 'Ride again', changeRider: 'Change rider', back: 'Back', sharedBoard: 'Shared board', localBoard: 'This device only',
   donationTitle: 'Donation split', donationRule: 'Each player counts once with their best run. The charities of the top 3 players share the pot.',
   newRecord: 'New record!', personalBest: 'Personal best', footer: '',
-  howToTitle: 'How to play', gaugeHint: 'Tricks fill the gauge under the multiplier: the higher it goes, the more every heart is worth.', heartsLevel: 'Hearts ×{n}' // [M3-Q] [M3-N]
+  howToTitle: 'How to play', gaugeHint: 'Tricks fill the gauge under the multiplier: the higher it goes, the more every heart is worth.', heartsLevel: 'Hearts ×{n}', lvStamp: 'Hearts', lvStampMax: 'Max' // [M3-Q] [M3-N] [M3b] the level-up stamp's ribbon
 };
 const S = Object.assign({}, STR_DEFAULTS);
 if (CFG.strings && typeof CFG.strings === 'object') for (const k in STR_DEFAULTS) if (isStr(CFG.strings[k])) S[k] = cleanText(CFG.strings[k], 300);
@@ -146,6 +146,8 @@ const Sound = {
   record() { [523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, f, 0.18, 'triangle', 0.24, i * 0.09)); },
   click() { this.tone(660, 700, 0.05, 'sine', 0.12); },
   chain(n) { const f = 440 * Math.pow(2, Math.min(n, 14) / 12); this.tone(f, f * 1.06, 0.07, 'triangle', 0.13); },
+  // [M3b] a hearts level up: three quick rising notes, a whole tone higher for each level (x2 starts on C5, x5 on G#5)
+  levelUp(lv) { const f = 523 * Math.pow(2, (Math.max(2, Math.min(5, lv)) - 2) * 2 / 12); [1, 1.26, 1.5].forEach((k, i) => this.tone(f * k, f * k * 1.03, i === 2 ? 0.2 : 0.09, 'triangle', 0.2, i * 0.07)); },
   whoosh() { if (this.muted || !this.ctx) return; try { const c = this.ctx; const n = (c.sampleRate * 0.9) | 0; const buf = c.createBuffer(1, n, c.sampleRate); const d = buf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / n); const src = c.createBufferSource(); src.buffer = buf; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(300, c.currentTime); f.frequency.exponentialRampToValueAtTime(2200, c.currentTime + 0.45); f.frequency.exponentialRampToValueAtTime(400, c.currentTime + 0.9); const g = c.createGain(); g.gain.value = 0.35; src.connect(f); f.connect(g); g.connect(this.master); src.start(); } catch (e) { /* ignore */ } },
   stage() { [659, 880, 1175].forEach((f, i) => this.tone(f, f, 0.35, 'sine', 0.18, i * 0.12)); [988, 1318].forEach((f, i) => this.tone(f, f, 0.5, 'triangle', 0.08, 0.36 + i * 0.12)); },
   bounce() { this.tone(180, 520, 0.18, 'sine', 0.3); },

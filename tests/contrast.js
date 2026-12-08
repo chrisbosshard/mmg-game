@@ -13,9 +13,12 @@ const MIN_MED = Number(process.env.MIN_MED || 20); const MIN_ART = Number(proces
 const hasArt = (scene) => fs.existsSync(path.join(__dirname, '..', 'art', scene, 'obstacles.svg'));
 const need = (r) => (r.isNew && hasArt(r.scene) ? MIN_ART : MIN_MED); // delta E 20: a large, at-a-glance difference (2.3 is just noticeable)
 const NEW = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
+// [M3b] the rides run in lockstep (3 fixed steps a frame: the old 1.5x speed at 60 fps), so the frozen frames are the same in
+// every run whatever the machine's load (with timeScale the frame a band was reached in depended on the frame times: audit
+// rows moved by several delta E between runs); the backdrop's layer offsets come from the world seed since M3b as well
 const SIZES = [[1280, 720], [390, 844]]; const BANDS = [[520, 760], [300, 460], [140, 260]]; // px ahead of the rider
 async function measure(b, port, size, scene, kind, isNew) {
-  const [w, h] = size; const dbg = { autopilot: 'safe', startBiome: scene, timeScale: 1.5, seed: 5, hz2On: true, patterns: isNew ? { H: kind, S: 'skip', B: 'cruise' } : { S: 'skip', B: 'cruise' } };
+  const [w, h] = size; const dbg = { autopilot: 'safe', startBiome: scene, lockstep: 3, seed: 5, hz2On: true, patterns: isNew ? { H: kind, S: 'skip', B: 'cruise' } : { S: 'skip', B: 'cruise' } };
   const { page, ctx, errors } = await openGame(b, port, { debug: dbg, viewport: { width: w, height: h }, touch: w < h }); await startRide(page);
   const out = [];
   for (const [lo, hi] of BANDS) {
@@ -50,7 +53,7 @@ async function runWarn(filter) {
   const port = 8700 + Math.floor(Math.random() * 80); const srv = await start(port); const b = await chromium.launch(); const rows = []; const errs = [];
   const todo = []; for (const sz of SIZES) for (const scene of Object.keys(NEW)) if (!filter || scene.includes(filter)) todo.push([sz, scene]); let next = 0;
   async function worker() { while (next < todo.length) { const [[w, h], scene] = todo[next++];
-    const { page, ctx, errors } = await openGame(b, port, { debug: { autopilot: 'safe', startBiome: scene, timeScale: 1.5, seed: 5, hz2All: true }, viewport: { width: w, height: h }, touch: w < h }); await startRide(page); const out = [];
+    const { page, ctx, errors } = await openGame(b, port, { debug: { autopilot: 'safe', startBiome: scene, lockstep: 3, seed: 5, hz2All: true }, viewport: { width: w, height: h }, touch: w < h }); await startRide(page); const out = [];
     // [M2-O] (verification) the frame is taken 0.25 s of game time after a pulsing sign first shows, not in its first frame: then it
     // had only just come in at the view's edge and was often cut off (0-11 sign pixels in view; a frame needs over 12), and the phone
     // row "390x844 barcelona" came out "not measured" by chance (same on build cf7fefe7: tools/warnbcn.js). No threshold changed.

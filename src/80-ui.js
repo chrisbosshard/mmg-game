@@ -6,7 +6,7 @@ const hudUp = $('hudUp'); const hudUpIcon = $('hudUpIcon'); const hudUpName = $(
 const hudScore = $('hudScore'); const hudHeartsN = $('hudHeartsN'); const hudHearts = $('hudHearts'); const hudRec = $('hudRec'); const hudHint = $('hudHint'); const hudStage = $('hudStage');
 // [M3-Q] [M3-N] the plaques: BEST, the hearts multiplier and its gauge. Every HUD write happens only when its value changes (the
 // gauge in 1/80 steps, as a transform): no per-frame DOM work
-const hudBest = $('hudBest'); const hudBestPlq = $('hudBestPlq'); const hudMult = $('hudMult'); const hudMultN = $('hudMultN'); const hudGauge = $('hudGauge'); const hudLv = $('hudLv');
+const hudBest = $('hudBest'); const hudBestPlq = $('hudBestPlq'); const hudMult = $('hudMult'); const hudMultN = $('hudMultN'); const hudGauge = $('hudGauge'); const lvStampEl = $('lvStamp');
 const HUD_NEW = () => ({ score: -1, hearts: -1, stage: '', best: -1, beaten: null, lv: -1, g: -1 });
 let hudLast = HUD_NEW();
 function currentRider() { return ROSTER[App.riderIdx] || ROSTER[0]; }
@@ -27,7 +27,7 @@ function startRun() {
   run.myBest = Board.myBest(App.nick);
   run.flags = buildFlags().filter((f) => f.x > run.startX + 200);
   App.paused = false; App.frozen = false; Input.clear(); touchButtons(false); Ctl.down = false; Ctl.origin = null;
-  hudLast = HUD_NEW(); hudLv.textContent = ''; run.gaugeHinted = false;
+  hudLast = HUD_NEW(); lvStampClear(); run.gaugeHinted = false;
   renderHudRecord(false);
   hudHint.textContent = howTo(); hudHint.style.opacity = '1'; hudUpgrade(false);
   clearTimeout(hintT); hintT = setTimeout(() => { if (hudHint) hudHint.style.opacity = '0'; }, 5000);
@@ -71,11 +71,29 @@ function updateHud() {
 function measureHud() {
   requestAnimationFrame(() => { try { const l = hud.querySelector('.hud-l').getBoundingClientRect(); const r = hud.querySelector('.hud-r').getBoundingClientRect(); if (l.width > 0) { HUDBOX.lW = Math.round(l.right); HUDBOX.lH = Math.round(Math.max(l.bottom, 40) + 30); /* room for the power-up row */ HUDBOX.rW = Math.round(W - r.left); HUDBOX.rH = Math.round(r.bottom); } } catch (e) { /* keep the defaults */ } });
 }
-// [M3-N] a level up: a short callout under the multiplier ("Hearts x3"); a level down is quiet
+// [M3-N] a level up; a level down is quiet. [M3b item 6] (the user: make it more obvious that the multiplier has risen) a big
+// stamp in the middle ("x3" on the coral plaque, "Hearts" under it; "Max" at x5), the HUD badge pulses and glows once and a
+// few hearts burst from it, a short rising sound. A newer level up replaces the stamp. Under reduced motion: a fade only,
+// no pop, no burst. App.lvStamp tells the trick callout where the stamp is while it shows (the callout sits under it)
 let lvT = 0;
+const LV_HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>';
+function lvStampClear() { clearTimeout(lvT); lvStampEl.hidden = true; lvStampEl.textContent = ''; App.lvStamp = null; }
 function hudLevelUp(lv) {
-  if (demo) return; hudLv.textContent = ''; const t = el('span', 'tag', S.heartsLevel.replace('{n}', String(lv))); hudLv.append(t);
-  clearTimeout(lvT); lvT = setTimeout(() => { hudLv.textContent = ''; }, 1650); if (window.__mmgToasts) window.__mmgToasts.push('level: ' + lv);
+  if (demo) return; if (window.__mmgToasts) window.__mmgToasts.push('level: ' + lv);
+  const max = lv >= GAUGE.max; const pw = clamp(H * 0.17, 128, 176); const hh = pw * 96 / 134 + 24; // the stamp's size (as the CSS sets it)
+  const top = Math.round(W < H ? Math.max(H * 0.16, HUDBOX.lH + 10) : Math.max(H * 0.13, 64)); // below the HUD on a phone, in the upper middle on a wide screen
+  lvStampEl.style.setProperty('--lvy', top + 'px'); lvStampEl.textContent = ''; // (re-made: the animation starts over, never two at once)
+  const inner = el('div', 'in'); const plq = el('div', 'lvp'); plq.append(el('span', 'n', '×' + lv)); inner.append(plq, el('span', 'tag', max ? S.lvStampMax : S.lvStamp)); lvStampEl.append(inner); lvStampEl.hidden = false;
+  App.lvStamp = { at: performance.now(), bottom: top + hh * 1.0, lv };
+  clearTimeout(lvT); lvT = setTimeout(lvStampClear, 1250);
+  // the HUD badge: one pulse with a glow, hearts bursting from it (Web Animations: nothing re-laid out)
+  const mxp = hudMult.querySelector('.mxp'); const rm = reduceMotion.matches;
+  if (mxp && mxp.animate) try { mxp.animate(rm ? [{ filter: 'none' }, { filter: 'drop-shadow(0 0 10px rgba(255, 214, 150, 0.95))' }, { filter: 'none' }] : [{ transform: 'scale(1)', filter: 'none' }, { transform: 'scale(1.28)', filter: 'drop-shadow(0 0 12px rgba(255, 214, 150, 0.95))', offset: 0.3 }, { transform: 'scale(1)', filter: 'none' }], { duration: 650, easing: 'ease-out' }); } catch (e) { /* ignore */ }
+  if (!rm && hudMult.animate) for (let i = 0; i < 6; i++) {
+    const h = el('span', 'lvheart'); h.innerHTML = LV_HEART; hudMult.append(h); const an = -Math.PI * (0.1 + 0.8 * i / 5) /* fanned out downwards, onto the scene */ + (Math.random() - 0.5) * 0.3; const d = 34 + Math.random() * 18;
+    try { const A = h.animate([{ transform: 'translate(0, 0) scale(0.5)', opacity: 1 }, { transform: `translate(${(Math.cos(an) * d).toFixed(1)}px, ${(-Math.sin(an) * d * 0.8 + 6).toFixed(1)}px) scale(1)`, opacity: 0 }], { duration: 650 + i * 30, easing: 'cubic-bezier(0.2, 0.7, 0.4, 1)' }); A.onfinish = () => h.remove(); } catch (e) { h.remove(); }
+  }
+  Sound.levelUp(lv);
 }
 // [M3-N] the first time the gauge moves in a run, during the first three runs on this device: one line on what it does
 function gaugeHintOnce() {
@@ -503,6 +521,7 @@ let sheetDt = 0;
 function frame() {
   requestAnimationFrame(frame);
   const tNow = now(); let dt = (tNow - lastFrame) / 1000; lastFrame = tNow; const rawMs = dt * 1000; if (dt > 0.25) dt = 0.25; if (dt < 0) dt = 0;
+  if (App.screen === 'inspect') { clock += dt; inspFrame(dt); return; } // [M3b-K] inspect mode: its own view, nothing is stepped
   const still = App.screen === 'ride' && App.frozen; if (still) dt = 0; // review freeze: nothing moves, not even the snowfall
   clock += dt;
   const frozen = Number(DBG.freezeAt) > 0 && run && !demo && run.t >= Number(DBG.freezeAt); // test-only: stop the simulation for matched screenshots
@@ -521,6 +540,7 @@ function frame() {
   if (App.screen === 'ride') { updateHud(); hudUpgrade(false); if (running && !demo && !document.hidden) adaptTick(rawMs); }
 }
 
+const PIECE_ID = new WeakMap(); let pieceN = 0; const pieceId = (o) => { let n = PIECE_ID.get(o); if (!n) PIECE_ID.set(o, n = ++pieceN); return n; }; // [M3b] tests count distinct pieces
 // debug/test hook (read-only view of the run)
 Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   state: () => ({
@@ -529,7 +549,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
     attKink: !!(R && R.att && R.att.p.endJump), attFor: R && R.att && run ? run.t - R.att.t0 : 0, onBoost: !!(R && world && world.boosts.some((q) => R.x >= q.x0 && R.x <= q.x1 && !q.loop)), arcTally: run && run.arcSeen && world ? Object.keys(run.arcSeen).map((g) => { const h = world.hints.find((q) => q.type === 'launch' && q.g === +g); return [(run.arcs && run.arcs[g]) || 0, world.arcSize[g] || 0, +g, h ? (h.tuck ? 't' : h.x < h.lipX ? 'e' : 'l') : '?', h ? Math.round(h.sp) : 0]; }) : [], loopIn: R && world ? (world.paths.filter((q) => q.mode === 'loop' && q.entryX > R.x).map((q) => Math.round(q.entryX - R.x))[0] ?? null) : null,
     crashed: R && R.crashed, kind: R && R.crashKind, grabT: R && R.grabT, rot: R && R.rot,
     speed: R && Math.round(R.att ? R.att.v : Math.hypot(R.vx, R.vy)), score: run && run.score, metres: run && run.metres, distPts: run && run.distPts, tricks: run && run.tricks, heartPts: run && run.heartPts, hearts: run && run.hearts,
-    t: run && run.t, demo, mode: Board.mode, entries: Board.entries.length, biome: run && run.seg.id, biomeName: run && BIOME[run.seg.id].name, mult: run && biomeMult(), biomesDone: run && run.biomesDone,
+    t: run && run.t, demo, seed: world && world.seed, /* [M3b] */ mode: Board.mode, entries: Board.entries.length, biome: run && run.seg.id, biomeName: run && BIOME[run.seg.id].name, mult: run && biomeMult(), biomesDone: run && run.biomesDone,
     up: R && R.up ? { kind: R.up.kind, t: R.up.t } : null, chain: run && run.chain.pts, callout: run && run.callout ? run.callout.text + ' +' + run.callout.pts : null,
     camS: cam && cam.s, zr: Backdrop.zr, blend: Backdrop.blend ? { A: Backdrop.blend.A, B: Backdrop.blend.B, f: Backdrop.blend.f, con: Backdrop.blend.con && Backdrop.blend.con.type } : null,
     loopsBuilt: world && world.loopsBuilt, pats: world && world.patLog.slice(-60), art: Object.assign({}, Art.stats), standIns: Backdrop.standIns, artWaits: Backdrop.artWaits, /* [M3-E] */ images: Backdrop.drawnImages, litRenders: Backdrop.litRenders || 0,
@@ -574,6 +594,7 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
     else if (op === 'drain') { const n = Math.round(a * 120); for (let i = 0; i < n; i++) { run.t += STEP; gaugeStep(fakeR, STEP); } }
     else if (op === 'heart') { for (let i = 0; i < (a || 1); i++) takeHeart({ counted: true }, 0, 0); }
     else if (op === 'score') { run.score = a; }
+    else if (op === 'callout') { callout(a, b); } // [M3b] (pictures and tests) a trick callout as a finished trick shows it
     else if (op === 'set') { run.lv = a; run.gauge = b || 0; }
     return { lv: run.lv, gauge: +run.gauge.toFixed(3), size: gaugeSize(run.lv), fill: +gaugeFill().toFixed(4), heartPts: run.heartPts, hearts: run.hearts, lvMax: run.stats.lvMax, heartsAt: run.stats.heartsAt.slice(), need: GAUGE.need.slice(), drain: GAUGE.drain.slice(), demo, chain: run.chain.pts };
   },
@@ -630,8 +651,8 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   // marked spot is in view has a sign, no sign belongs to anything else, none sits on a heart, none is larger than allowed
   warns: () => WARN.list.map((q) => Object.assign({}, q)),
   warnCheck: () => { if (!world || !R || !cam) return null; const w = world; const s = cam.s; const vx0 = cam.x - W / 2 / s + 30; const vx1 = cam.x + W / 2 / s - 30; const L = WARN.list; const used = new Set(); const T = { x: 0, y: 0 };
-    const out = { on: WARN.on, n: L.length, want: 0, rest: L.filter((g) => g.rest).length, zoom: s / baseScale(), missing: [], extra: [], onHeart: [], big: [], kinds: {} };
-    const take = (o, ax, must) => { const i = L.findIndex((g, j) => !used.has(j) && g.kind === o.kind && Math.abs(g.x - ax) < 40); if (i >= 0) { used.add(i); out.kinds[o.kind] = (out.kinds[o.kind] || 0) + 1; } if (must) { out.want++; if (i < 0) out.missing.push({ kind: o.kind, x: Math.round(ax), dx: Math.round(ax - R.x) }); } };
+    const out = { on: WARN.on, n: L.length, want: 0, rest: L.filter((g) => g.rest).length, zoom: s / baseScale(), missing: [], extra: [], onHeart: [], big: [], kinds: {}, ids: [] }; // [M3b] ids: the pieces wanting a sign this frame (one number per piece, the same in every frame)
+    const take = (o, ax, must) => { const i = L.findIndex((g, j) => !used.has(j) && g.kind === o.kind && Math.abs(g.x - ax) < 40); if (i >= 0) { used.add(i); out.kinds[o.kind] = (out.kinds[o.kind] || 0) + 1; } if (must) { out.want++; out.ids.push(pieceId(o)); if (i < 0) out.missing.push({ kind: o.kind, x: Math.round(ax), dx: Math.round(ax - R.x) }); } };
     const seen = new Set();
     for (const q of w.hz) { if (q.type !== 'obs' && q.type !== 'over') continue; const o = q.ref; if (!o || seen.has(o) || o.smashed || o.gone) continue; seen.add(o); let ax;
       if (o.giant) { if (o.st === 'wait' || R.x > o.x + o.r) continue; ax = o.x; } else if (o.fam === 'over') { if (R.x > o.x1) continue; ax = o.x0 + 14; } else if (o.fam === 'grind') { if (R.x > o.x0 + 20) continue; ax = o.x0 - 14; }
@@ -657,11 +678,12 @@ Object.defineProperty(window, '__mmgDebug', { value: Object.freeze({
   cam: () => (R && cam && run ? { dbgF: cam.dbgF, vy: cam.vy, refV: cam.refV, gy: world ? world.ground(R.x) : null, lpx: R.lp ? R.lp.x : null, lpy: R.lp ? R.lp.y : null, dbg: cam.dbg, sr: cam.sr, dir: cam.dir, t: run.t, s: cam.s, x: cam.x, y: cam.y, W, H, rx: R.x, ry: R.y, g: R.grounded, att: !!R.att, st: !!(R.att && R.att.p.st) || !!(world && world.structs.some((q) => R.x > q.x0 && R.x < q.xEnd + 60)), loop: !!(R.att && R.att.p.mode === 'loop'), loopNear: !!cam.loopNear, chase: (cam.chaseK || 0) > 0.01, lp: !!cam.landPan, big: !!cam.big, air: R.airT, cr: R.crashed, scr: run && App.screen === 'ride' } : null),
   profile: (x0, x1, step) => { const out = []; for (let x = x0; x <= x1; x += step || 20) out.push([Math.round(x), +world.ry(x).toFixed(1), +world.slope(x).toFixed(3), world.gapAt(x) ? world.gapAt(x).kind : '']); return { out, pts: world.pts.filter((p) => p.x >= x0 - 400 && p.x <= x1 + 200).map((p) => [Math.round(p.x), Math.round(p.y), p.m == null ? null : +p.m.toFixed(3), p.fixed]) }; },
   baseScale: () => baseScale(),
+  inspect: () => inspectState(), // [M3b-K] the inspect mode's state (src/85-inspect.js)
   fgTreeOnScreen: () => Backdrop.treeN === Backdrop.frameN && Backdrop.treeX > W * 0.2 && Backdrop.treeX < W * 0.75,
   // level-design check without riding: generate a world and list its features (x positions)
   genWorld: (seed, toX, biome) => {
-    const w = new World(seed || 7, 0, biome || 'zurich'); w.gen(toX || 200000);
-    return { haz2: w.haz2.map((o) => [Math.round(o.x0 != null ? o.x0 : o.x), o.kind, o.easy ? 'easy' : '']), pats: w.patX, hz: w.hz.map((h) => [Math.round(h.x), h.type, h.pat]), kicks: w.gaps.filter((g) => g.kind === 'kick').map((g) => Math.round(g.x0)), rails: w.paths.map((p) => [Math.round(p.bx0), Math.round(p.bx1), p.kind]), vents: w.vents.map((v) => Math.round(v.x)), cons: w.cons.map((c) => [Math.round(c.x0), Math.round(c.x1)]), bigs: w.bigs || 0, chal: w.chal.slice(), hz2: (w.hz2Log || []).map((q) => [Math.round(metresAt(q[0])), q[1]]), hzM: w.hz.map((h) => Math.round(metresAt(h.x))), items: w.items.map((q) => Math.round(q.x)), bigX: (w.bigLog || []).slice() };
+    const w = new World(seed || 7, 0, biome || 'zurich'); w.gen(toX || 200000); const slopeMax = (x0, x1) => { let m = 0; for (let x = x0; x <= x1; x += 8) m = Math.max(m, Math.abs(w.slope(x))); return +m.toFixed(3); };
+    return { rideLift: w.paths.filter((p) => p.mode === 'ride' && p.lift != null && p.kind !== 'slopeRail').map((p) => [Math.round(p.bx0), p.kind, slopeMax(p.bx0, p.bx1), Math.round(metresAt(p.bx0))]), /* [M3b] what visual.js checks as furniture, with the steepest snow under it */ haz2: w.haz2.map((o) => [Math.round(o.x0 != null ? o.x0 : o.x), o.kind, o.easy ? 'easy' : '']), pats: w.patX, hz: w.hz.map((h) => [Math.round(h.x), h.type, h.pat]), kicks: w.gaps.filter((g) => g.kind === 'kick').map((g) => Math.round(g.x0)), rails: w.paths.map((p) => [Math.round(p.bx0), Math.round(p.bx1), p.kind]), vents: w.vents.map((v) => Math.round(v.x)), cons: w.cons.map((c) => [Math.round(c.x0), Math.round(c.x1)]), bigs: w.bigs || 0, chal: w.chal.slice(), hz2: (w.hz2Log || []).map((q) => [Math.round(metresAt(q[0])), q[1]]), hzM: w.hz.map((h) => Math.round(metresAt(h.x))), items: w.items.map((q) => Math.round(q.x)), bigX: (w.bigLog || []).slice() };
   },
   // heart arcs: a jump released at each take-off zone at its design speed, hearts within reach on the way
   arcCheck: (seed, toX, biome) => {

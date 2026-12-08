@@ -291,15 +291,22 @@ Shield (6 s, a translucent bubble around the rider: obstacles shatter on it and 
 holes, which still need a jump).
 
 Tricks (big air, backflips, grabs, grinds, loop, geyser launches, hop chains, rope springs, cliff drops, close calls) add to a chain shown above the rider
-with a callout ("Grab + Backflip +45"); a clean landing banks chain × biome multiplier, a crash or sloppy landing
-loses it. Rival flags mark where the top 10 players' best runs ended.
+with a callout ("Grab + Backflip", "+45" under it); a clean landing banks chain × biome multiplier, a crash or sloppy landing
+loses it. (M3b) The callout stands centred in the upper middle of the screen (its name at a third of the height, 1.5 × the
+old size, a long combo name on two lines and shrunk to fit a phone), with a quick pop the moment the trick is finished;
+the points under it in the scarf colour with the scene multiplier when it is above ×1 ("+360 ×1.5"); held 1.4 s, then it
+drifts up and fades. It keeps under the scene banner and under the level-up stamp while they show, and above the rider. Rival flags mark where the top 10 players' best runs ended.
 
 **Hearts multiplier (round 27, Version 33).** A heart is worth 5 points × the hearts multiplier when it is taken, ×1 up to
 ×5 (the coral plaque in the HUD, with its gauge under it). The gauge fills with the trick points of every chain landed
 clean, before the scene multiplier; a chain of different kinds of trick (flips, grabs, big air, grinds and rides, the loop,
 hop chains, gates, springs, geysers, structures) fills more (+35 % per further kind, up to four). Clean, Gap, Close call,
 Cliff drop, Thin ice, Smash / Deflect and Heart arc score as before but fill nothing, so a plain jump gives nothing. Full =
-the next level ("Hearts ×3" under the plaque; the hearts on the slope glow stronger); each level needs more (120, 200,
+the next level (M3b: a big stamp in the middle of the screen, the coral plaque with "×3" and a snow ribbon "Hearts",
+"×5" / "Max" at the top level; it pops in, holds and fades in 1.2 s, a newer level up replaces it; the HUD plaque pulses
+and glows once, a few hearts burst from it and a short rising sound plays, a step higher for each level; under reduced
+motion only a fade. It replaced the small "Hearts ×3" tag under the plaque, which covered the hearts count on a phone.
+The hearts on the slope glow stronger); each level needs more (120, 200,
 300, 420 points). On the snow with nothing going on the gauge drains, faster at higher levels (4, 18, 35, 55, 80 points a
 second, after 0.6 s of grace); empty = one level down, restarting half full (never straight to ×1, a step down is quiet).
 A lost chain costs a quarter of the gauge, not a level. The bots (tables in the round-27 notes): a newcomer stays near ×1,
@@ -419,6 +426,17 @@ which also regenerates `lib/ids.json` so the server accepts the new ids.
 - **Biome order**: `biomeOrder` is the fixed opening sequence (default `['zurich']`); `chooseStartBiome: true` shows a "Start in" picker on the charity screen and the game-over card; the rest follow from a shuffle bag.
 - **Biome art**: `biomes.<id>.art` lists each biome's layers, foreground and props (see `art/README.md`); Zurich and the High Alps use the client's SVG sets.
   `biomes.zurich.art.variant` is `'flat'` (the client's SVG layers, lit in code; default) or `'painted'` (the WebP strips).
+- **Inspect mode** (for the organisers, not for players): `inspectMode: true` (default) lets you look through a generated
+  level at your own pace. Open it with the address ending in `#inspect`, Shift+I on the title, or by holding the title's
+  name for 2 s on a phone. Drag, wheel or the arrow keys move along the level (Shift: fast, Home: the start); pinch,
+  Ctrl+wheel or + and − zoom ("Fit": about 600 m in view, "Play size": the zoom of a ride). The panel picks the scene the
+  level starts in, the seed ("New level"), a distance to go to, "Everything unlocked" (every obstacle kind and set piece
+  early), the time (play, pause, step: timed pieces and rollers move or stand), a rider standing at the centre for scale,
+  and the overlays: names (name and family of every piece), danger zones (what ends a run in red, harmless decoration in
+  teal), the intended line (hearts, where to jump, where it comes down) and a metre ruler. "Find" steps from one piece to
+  the next or the previous, optionally only one family or kind. The level is generated ahead as you go and kept, so going
+  back shows the same pieces. Nothing in this mode starts or ends a ride, submits a score or touches the leaderboard;
+  Escape or ✕ goes back to the title. There is no "ride from here". Set `inspectMode: false` to switch it off (e.g. for the launch).
 - **Debug** (testing only, keep the defaults for real play): `debug.autopilot` is `false`, `'safe'` (handles hazards)
   or `true` (also flips and grabs); `debug.startBiome` starts runs in a given biome (instead of the `biomeOrder`
   opening). Test-only keys: `timeScale`, `upgradeRate`, `upgradeKind` (`magnet` or `shield`), `hard` (force a challenge's hard form on or off), `patterns` (force a pattern
