@@ -133,7 +133,7 @@ sc('alps: huge ramp rolled off without a jump lands safely', { autopilot: false,
 // ones) they are survived and their hint shows once; handled wrong (debug.wrongHaz: a jump under an overhead one, no jump
 // over a rolling or an (always active) timed one) they end the run with their own kind. (Round 26, M2-A: girder, liftrope,
 // mooringline and balcony are grind pieces now: right = jumped onto, wrong = ridden into without a jump) ----
-for (const [biome, kind] of [['zurich', 'girder'], ['zurich', 'snowball'], ['alps', 'liftrope'], ['caverns', 'stalactite'], ['caverns', 'iceball'], ['oslo', 'mooringline'], ['oslo', 'barrel'], ['tundra', 'icelintel'], ['birch', 'lowbranch'], ['birch', 'rollinglog'], ['vienna', 'pergola'], ['vienna', 'jet'], ['gorge', 'overhang'], ['gorge', 'boulderRoll'], ['barcelona', 'balcony'], ['volcanic', 'lavaspurt'], ['volcanic', 'lavabomb']]) {
+for (const [biome, kind] of [['zurich', 'girder'], ['zurich', 'snowball'], ['alps', 'liftrope'], ['caverns', 'iceball'], ['oslo', 'mooringline'], ['oslo', 'barrel'], ['birch', 'rollinglog'], ['vienna', 'jet'], ['gorge', 'boulderRoll'], ['barcelona', 'balcony'], ['volcanic', 'lavaspurt'], ['volcanic', 'lavabomb']]) {
   sc(`${biome}: ${kind} handled right is survived, its hint once`, { autopilot: 'safe', startBiome: biome, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
     await startRide(p); const s = await until(p, (q) => q.stats.hazardsPassed >= 3, { label: kind, ms: 60000 });
     const hints = (await p.evaluate(() => window.__mmgToasts)).filter((m) => m.startsWith('hint:')); assert.ok(!s.crashed); assert.deepStrictEqual(s.stats.unfair, []);
@@ -177,12 +177,12 @@ const warnWatch = (p, ms) => p.evaluate((ms) => new Promise((res) => { const D =
     for (const g of D.warns()) { A.minPx = Math.min(A.minPx, g.size); A.maxPx = Math.max(A.maxPx, g.size); if (!g.rest) A.pulse++; } }
     if (performance.now() - t0 > ms || D.state().crashed) return res(A); requestAnimationFrame(tick); }; tick(); }), ms);
 const warnAssert = (A, label) => { for (const key of ['missing', 'extra', 'onHeart', 'big']) assert.deepStrictEqual(A[key], [], label + ': ' + key); };
-const WARN_KINDS = [['zurich', 'girder'], ['zurich', 'snowball'], ['alps', 'liftrope'], ['caverns', 'stalactite'], ['caverns', 'iceball'], ['oslo', 'mooringline'], ['oslo', 'barrel'], ['tundra', 'icelintel'], ['birch', 'lowbranch'], ['birch', 'rollinglog'], ['vienna', 'pergola'], ['vienna', 'jet'], ['gorge', 'overhang'], ['gorge', 'boulderRoll'], ['barcelona', 'balcony'], ['volcanic', 'lavaspurt'], ['volcanic', 'lavabomb']];
+const WARN_KINDS = [['zurich', 'girder'], ['zurich', 'snowball'], ['alps', 'liftrope'], ['caverns', 'iceball'], ['oslo', 'mooringline'], ['oslo', 'barrel'], ['birch', 'rollinglog'], ['vienna', 'jet'], ['gorge', 'boulderRoll'], ['barcelona', 'balcony'], ['volcanic', 'lavaspurt'], ['volcanic', 'lavabomb']];
 for (const [biome, kind] of WARN_KINDS) for (const [vw, vh] of [[1280, 720], [390, 844]]) {
   sc(`warning sign (${vw}x${vh}): ${biome} ${kind} carries it while in view, nothing else does`, { autopilot: 'safe', startBiome: biome, seed: 7, calm: 6, hz2All: true, patterns: { H: kind, S: 'skip', B: 'cruise', J: 'skip' }, timeScale: 1 }, async (p) => {
     await startRide(p); await until(p, (q) => q.hz2 && q.hz2.k === kind && q.hz2.d < 1400, { label: kind + ' ahead', ms: 40000 }); const A = await warnWatch(p, 9000);
     console.log(`  ${kind}: ${A.frames} frames, ${A.kinds[kind] || 0} with its sign (${A.rest} at rest), sign ${A.minPx.toFixed(1)}-${A.maxPx.toFixed(1)} px, lowest zoom ${A.zoomMin.toFixed(2)} x base`);
-    warnAssert(A, kind); assert.ok((A.kinds[kind] || 0) > 20, 'its sign was shown'); assert.ok(A.minPx >= 8.5 && A.maxPx <= 16.5, 'size on screen: ' + A.minPx.toFixed(1) + '-' + A.maxPx.toFixed(1)); // (10-16 px at the pulse's peak, 1 / 1.15 of that between beats)
+    warnAssert(A, kind); assert.ok((A.kinds[kind] || 0) > 20, 'its sign was shown'); assert.ok(A.minPx >= 18.5 && A.maxPx <= 34.5, 'size on screen: ' + A.minPx.toFixed(1) + '-' + A.maxPx.toFixed(1)); // (10-16 px at the pulse's peak, 1 / 1.15 of that between beats)
     if (kind === 'jet' || kind === 'lavaspurt') { assert.ok(A.rest > 0, 'still and dimmed at rest'); assert.ok(A.pulse > 0, 'pulsing in the tell and while active'); } else assert.strictEqual(A.rest, 0, 'only a timed piece rests');
   }, { viewport: { width: vw, height: vh }, touch: vw < vh });
 }
@@ -228,7 +228,7 @@ sc('tundra: thin ice breaks under a too-slow rider', { autopilot: false, startBi
     await startRide(p); let minS = Infinity; let normS = 0; const seen = new Set();
     const s = await until(p, (q) => { if (q.grounded && q.t > 2) normS = Math.max(normS, q.camS); if (!q.grounded && q.airT > 0.8) minS = Math.min(minS, q.camS); if (q.callout) seen.add(q.callout); return q.stats.bigAirs >= 1 && q.stats.bestAir >= 1.5 && q.grounded; }, { label: 'big air', ms: 70000 });
     console.log(`  best air ${s.stats.bestAir} s, camera ${normS.toFixed(2)} -> ${minS.toFixed(2)} in the air, callouts ${[...seen].join(' | ')}`);
-    assert.ok(minS < normS * 0.9, 'camera pulls back during big air'); assert.ok([...seen].some((c) => /Big air/.test(c)), 'big air callout');
+    assert.ok(minS < normS * 0.9, 'camera pulls back during big air'); assert.ok([...seen].some((c) => /(Big|Huge|Monster) Air/.test(c)), 'big air callout');
   });
   sc('line: kicker, land on the rail, jump off its end over the gorge', { autopilot: 'safe', startBiome: 'gorge', patterns: { L: 'kickRailGorge' }, timeScale: 2 }, async (p) => {
     await startRide(p);
@@ -286,7 +286,7 @@ const frozenInfo = async (p, kind, dist) => {
 const PH = { girder: '<rect x="60" y="340" width="420" height="60" fill="#2a2440"/><rect x="400" y="400" width="40" height="200" fill="#2a2440"/>', snowball: '<circle cx="1080" cy="470" r="68" fill="#8890b0"/><rect x="1070" y="410" width="20" height="40" fill="#ffffff"/>', 'snow-heap': '<polygon points="1300,600 1450,540 1600,600" fill="#d8dcea"/>',
   pergola: '<rect x="60" y="356" width="460" height="44" fill="#4a3020"/><rect x="440" y="400" width="30" height="200" fill="#4a3020"/>', basin: '<rect x="1000" y="560" width="160" height="40" fill="#807078"/>', jet: '<polygon points="1360,600 1400,600 1420,430 1340,430" fill="#a8d8f0"/>' };
 const phSvg = (ids) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1672 600">' + ids.map((id) => `<g id="${id}">${PH[id]}</g>`).join('') + '</svg>';
-for (const [scene, kind, ids, want] of [['zurich', 'girder', ['girder', 'snowball', 'snow-heap'], { sec: 240, hh: 40 }], /* (round 26, M2-A: a grind piece: sections of 240 px, the line 40 px over the snow) */ ['zurich', 'snowball', ['girder', 'snowball', 'snow-heap'], { r: 34 }], ['vienna', 'jet', ['pergola', 'basin', 'jet'], { hh: 85 }]]) {
+for (const [scene, kind, ids, want] of [['zurich', 'girder', ['girder', 'snowball', 'snow-heap'], { sec: 240, hh: 40 }], /* (round 26, M2-A: a grind piece: sections of 240 px, the line 40 px over the snow) */ ['zurich', 'snowball', ['girder', 'snowball', 'snow-heap'], { r: 34 }], ['vienna', 'jet', ['basin', 'jet'], { hh: 85 }]]) {
   sc(`obstacle art: a placeholder art/${scene}/obstacles.svg is loaded, ${kind} takes its dimensions and draws it`, { autopilot: 'safe', startBiome: scene, obstArt: [scene], hz2On: true, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
     await startRide(p); const { info, drawn } = await frozenInfo(p, kind);
     console.log(`  ${kind}: ${JSON.stringify(info)}, art frames ${drawn}`); assert.ok(info && info.art, 'built from the art'); assert.ok(drawn > 0, 'the art is drawn');
@@ -347,7 +347,7 @@ sc('rollers: the start distance covers the widest view (21:9 at the widest zoom)
 });
 // (round 22) the delivered sheets in the tree: every scene that has art/<scene>/obstacles.svg draws both its hazards from it,
 // with the ordered dimensions, and they are handled as with the code drawing
-const HZ2_SC = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
+const HZ2_SC = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['iceball'], oslo: ['mooringline', 'barrel'], tundra: ['snowball'], birch: ['rollinglog'], vienna: ['jet'], gorge: ['boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
 const ART_WANT = { girder: { sec: 240, hh: 40 }, liftrope: { sec: 360, hh: 60 }, stalactite: { span: 110 }, mooringline: { sec: 380, hh: 60 }, icelintel: { span: 130 }, lowbranch: { span: 180 }, pergola: { span: 160 }, overhang: { span: 150 }, balcony: { sec: 201, hh: 56 }, /* (round 26, M2-A: the four grind pieces: the length of one section of their line (the piece is 3 or more of them) and its height over the snow) */ snowball: { r: 34 }, iceball: { r: 33 }, barrel: { r: 31 }, rollinglog: { r: 30 }, boulderRoll: { r: 36 }, lavabomb: { r: 32 }, jet: {}, lavaspurt: {} };
 for (const scene of Object.keys(HZ2_SC).filter((q) => require('fs').existsSync(require('path').join(__dirname, '..', 'art', q, 'obstacles.svg')))) for (const kind of HZ2_SC[scene]) {
   sc(`obstacle art (delivered): art/${scene}/obstacles.svg draws ${kind} with its ordered dimensions`, { autopilot: 'safe', startBiome: scene, hz2On: true, patterns: { H: kind, S: 'skip', B: 'cruise' }, timeScale: 2 }, async (p) => {
@@ -420,6 +420,26 @@ sc('controls (mouse): the press races, the release jumps', CTL, async (p) => {
   await startRide(p); await go(p); await gw(p, 0.6); await gu(p, (q) => q.grounded && !q.att, { label: 'grounded' });
   await p.mouse.move(640, 300); await p.mouse.down(); await gw(p, 0.3); const h = await st(p); assert.ok(h.grounded && h.tuck, 'held = race');
   await p.mouse.up(); await gw(p, 0.06); assert.ok(!(await st(p)).grounded, 'the release jumps');
+});
+// [r35] the Shield also saves a trick landed off its feet (a backflip held into the snow): no crash, "Saved!", the chain lost
+sc('shield: a flip landed upside down is saved while the Shield is up (no crash); without it the same landing crashes', { autopilot: false, startBiome: 'alps', calm: 6, seed: 4, patterns: { H: 'skip', B: 'cruise', S: 'skip', J: 'skip' }, upgradeRate: 0.0001, timeScale: 1 }, async (p) => {
+  await startRide(p); await p.waitForTimeout(1500);
+  let saved = null;
+  for (let k = 0; k < 8 && !saved; k++) { // a tap jump with ArrowLeft held all the way down: the rider lands mid-rotation
+    let s = await until(p, (q) => q.grounded && !q.att, { label: 'grounded ' + k }); await p.evaluate(() => window.__mmgDebug.giveUp('shield'));
+    await p.keyboard.press('Space'); await until(p, (q) => !q.grounded, { label: 'air ' + k }); await p.keyboard.down('ArrowLeft');
+    s = await until(p, (q) => q.grounded || q.att, { label: 'land ' + k }); await p.keyboard.up('ArrowLeft');
+    if ((s.stats.effects.shieldSaves || 0) > 0) saved = s;
+  }
+  assert.ok(saved, 'a bad landing happened and was saved while the Shield was up'); assert.ok(!saved.crashed, 'no crash');
+  const after = await until(p, (q) => !(q.up && q.up.kind === 'shield') && q.grounded && !q.att, { label: 'shield over', ms: 20000 });
+  for (let k = 0; k < 8; k++) { // the same landing without the shield crashes
+    await p.keyboard.press('Space'); await until(p, (q) => !q.grounded, { label: 'air b' + k }); await p.keyboard.down('ArrowLeft');
+    const s = await until(p, (q) => q.grounded || q.att || q.crashed, { label: 'land b' + k, allowCrash: true }); await p.keyboard.up('ArrowLeft');
+    if (s.crashed) { assert.strictEqual(s.kind, 'land'); console.log(`  saved ${saved.stats.effects.shieldSaves}x with the Shield; crashed (land) without it after ${k + 1} jump(s); start ${after.t.toFixed(1)} s`); return; }
+    await until(p, (q) => q.grounded && !q.att, { label: 'grounded b' + k });
+  }
+  throw new Error('no crash without the shield in 8 upside-down landings');
 });
 sc('controls (touch, 390x844): only the brake button (bottom left, clear of the HUD and hint bar); holding the screen races and letting go jumps; the brake button during a hold ends the race without the jump; a tap in the air grabs, the brake button in the air backflips', CTL, async (p) => {
   await startRide(p); await go(p); await gw(p, 0.6); await gu(p, (q) => q.grounded && !q.att, { label: 'grounded' });

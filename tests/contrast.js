@@ -12,7 +12,7 @@ const { chromium } = require('playwright'); const assert = require('assert'); co
 const MIN_MED = Number(process.env.MIN_MED || 20); const MIN_ART = Number(process.env.MIN_ART || 25); const fs = require('fs'); const path = require('path');
 const hasArt = (scene) => fs.existsSync(path.join(__dirname, '..', 'art', scene, 'obstacles.svg'));
 const need = (r) => (r.isNew && hasArt(r.scene) ? MIN_ART : MIN_MED); // delta E 20: a large, at-a-glance difference (2.3 is just noticeable)
-const NEW = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
+const NEW = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['iceball'], oslo: ['mooringline', 'barrel'], tundra: ['snowball'], birch: ['rollinglog'], vienna: ['jet'], gorge: ['boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
 // [M3b] the rides run in lockstep (3 fixed steps a frame: the old 1.5x speed at 60 fps), so the frozen frames are the same in
 // every run whatever the machine's load (with timeScale the frame a band was reached in depended on the frame times: audit
 // rows moved by several delta E between runs); the backdrop's layer offsets come from the world seed since M3b as well

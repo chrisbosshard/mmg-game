@@ -62,7 +62,9 @@ function hz2Def(kind, scene) {
   if (A.d) o.r = A.d / 4; if (A.col) o.hh = (600 - A.top) / 2;
   return o;
 }
-const HZ2_SCENE = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['stalactite', 'iceball'], oslo: ['mooringline', 'barrel'], tundra: ['icelintel', 'snowball'], birch: ['lowbranch', 'rollinglog'], vienna: ['pergola', 'jet'], gorge: ['overhang', 'boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
+// [r35] the overhead pieces to ride under (icicles, ice arch, low branch, pergola, rock overhang) are out of the level: they
+// did not read clearly. Their code stays (tests and the inspect mode can still ask for one by name)
+const HZ2_SCENE = { zurich: ['girder', 'snowball'], alps: ['liftrope', 'snowball'], caverns: ['iceball'], oslo: ['mooringline', 'barrel'], tundra: ['snowball'], birch: ['rollinglog'], vienna: ['jet'], gorge: ['boulderRoll'], barcelona: ['balcony'], volcanic: ['lavaspurt', 'lavabomb'] };
 for (const sc of Object.keys(BIOME)) if (obstOn(sc)) for (const k of HZ2_SCENE_KINDS(sc)) { const A = OBST_ART[k]; for (const g of [A.g, A.base, A.col]) if (g && BIOME[sc].props) BIOME[sc].props['obs:' + g] = obstSrc(sc, g); }
 const HZ2_UNLOCK = { over: 3000, grind: 3000, roll: 3900, timed: 4800 }; const HZ2_PAIRS = 6500; // metres (a newcomer reaches ~3 km at 1:00, a skilled rider at ~0:55; then ~1:15, ~1:35, ~2:10) (round 19: from 2100 so the first minute stays as it was)
 const OVER_H = 100; // an overhead piece's underside stands this high over the snow (a riding rider's head is at ~62)

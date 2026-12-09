@@ -340,9 +340,9 @@ window.GAME_CONFIG = (function () {
           // they are (listed after the palms: the lower town below the promenade), mostly behind the snow in the
           // ordinary riding view.
           { src: ['art/barcelona/city-a.svg'], painter: 'barcelona.city', depth: 0.1, bottom: 0.81, height: 0.21, gap: [0, 0], mirror: true, seamless: true, haze: 0.42, fog: 0.3 },
-          { src: 'art/barcelona/pavilion.svg', painter: 'barcelona.park', depth: 0.2, bottom: 0.75, height: 0.28, mode: 'once', at: 0.12, fog: 0.15 },
-          { src: ['art/barcelona/palms.svg#palm-tall', 'art/barcelona/palms.svg#palm-medium', 'art/barcelona/palms.svg#shrub', 'art/barcelona/palms.svg#palm-small'], painter: 'barcelona.palms', depth: 0.3, bottom: 0.79, height: 0.24, gap: [1800, 4600], fog: 0.12 },
-          { src: ['art/barcelona/city-a.svg'], painter: 'barcelona.city', depth: 0.34, bottom: 1.1, height: 0.26, gap: [0, 0], mirror: true, seamless: true, haze: 0.3, fog: 0.22 } // [M2-H] the third row
+          { src: 'art/barcelona/pavilion.svg', painter: 'barcelona.park', depth: 0.34, bottom: 0.99, height: 0.28, mode: 'once', at: 0.12, fog: 0.15 },
+          { src: ['art/barcelona/palms.svg#palm-tall', 'art/barcelona/palms.svg#palm-medium', 'art/barcelona/palms.svg#shrub', 'art/barcelona/palms.svg#palm-small'], painter: 'barcelona.palms', depth: 0.34, bottom: 1.0, height: 0.24, gap: [1800, 4600], fog: 0.12 },
+          { src: ['art/barcelona/city-a.svg'], painter: 'barcelona.city', depth: 0.34, bottom: 1.1, height: 0.26, gap: [0, 0], mirror: true, seamless: true, haze: 0.3, fog: 0.22, fogFloor: true } // [M2-H] the third row ([r35] with its own floor of mist: never floating; the pavilion and the palms on its plane, their feet behind its roofs)
         ],
         foreground: [
           { src: 'art/barcelona/foreground.svg#palm', painter: 'fg.palm', depth: 1.4, bottom: 1.03, height: 0.85, weight: 0.35 },

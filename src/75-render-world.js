@@ -1094,7 +1094,9 @@ function inView(x, w, cx, s) { const lo = cx - W / 2 / s + w / 2 + 8 / s; const 
  * only when the view is pulled far back is that more than the head) and never over WARN.max px. config obstacleWarning:
  * false switches it off.
  * WARN.list: what the last frame showed (the tests: __mmgDebug.warns()). */
-const WARN = { on: CFG.obstacleWarning !== false && DBG.obstacleWarning !== false, head: 22, min: 10, max: 16, pulse: 0.15, hz: 2, c: null, halo: null, list: [], T: { x: 0, y: 0 } };
+/* [r35] twice the size it was (22 / 10-16 px), and standing on the piece's base (its foot on the snow at the piece's
+ * uphill foot, on the piece's lower front) so it reads as the piece's own sign, not a thing of its own in the air */
+const WARN = { on: CFG.obstacleWarning !== false && DBG.obstacleWarning !== false, head: 44, min: 22, max: 34, pulse: 0.15, hz: 2, c: null, halo: null, list: [], T: { x: 0, y: 0 } };
 function warnSprites() {
   if (WARN.c) return;
   const css = (name, fb) => { try { const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return v || fb; } catch (e) { return fb; } };
@@ -1107,19 +1109,19 @@ function warnSprites() {
 function drawWarnings(t, x0, x1, s, yTop) {
   WARN.list.length = 0; if (!WARN.on || WARN.off || SKIP.has('warn') || HIDE.kind) return; /* (WARN.off, HIDE.kind: the contrast checks' renders without them) */ const w = world; const r = R; if (!w || !r) return; warnSprites();
   const size = clamp(WARN.head * s, WARN.min, WARN.max) / (1 + WARN.pulse) / s; /* (at the pulse's peak: the rider's head, never under WARN.min nor over WARN.max px on screen; between beats 1 / 1.15 of that) */ const beat = reduceMotion.matches ? 0.5 : 0.5 + 0.5 * Math.sin(t * TAU * WARN.hz); /* (reduced motion: shown, not pulsing) */ const rx = r.x; const T = WARN.T;
-  const put = (kind, ax, ay, rest) => { // (ax, ay): where the sign's foot points; moved up while a heart is in its place
+  const put = (kind, ax, ay, rest, o) => { // (ax, ay): where the sign's foot points; moved up while a heart is in its place
     if (ax < x0 + 40 - size || ax > x1 - 40 + size) return; // (x0, x1: the view and 40 px each side)
     for (let n = 0; n < 4; n++) { let onHeart = false; for (let i = 0; i < w.hearts.length; i++) { const h = w.hearts[i]; if (h.taken || (h.x != null && Math.abs(h.x - ax) > 400)) continue; w.heartPos(h, T); if (Math.abs(T.x - ax) < size * 0.5 + 16 && T.y > ay - size - 16 && T.y < ay + 16) { onHeart = true; break; } } if (!onHeart) break; ay -= size + 18; }
-    const k = rest ? 1 : 1 + WARN.pulse * beat; const sz = size * k; WARN.list.push({ kind, x: ax, y: ay, size: sz * s, rest: !!rest });
+    const k = rest ? 1 : 1 + WARN.pulse * beat; const sz = size * k; WARN.list.push({ kind, x: ax, y: ay, size: sz * s, rest: !!rest, pid: o ? pieceId(o) : 0 });
     if (!rest && !HIDE.noGlow) { ctx.globalAlpha = 0.25 + 0.4 * beat; const hs = size * 2.1; ctx.drawImage(WARN.halo, ax - hs / 2, ay - size * 0.5 - hs / 2, hs, hs); }
     ctx.globalAlpha = rest ? 0.45 : 1; ctx.drawImage(WARN.c, ax - sz / 2, ay - sz, sz, sz); ctx.globalAlpha = 1; };
-  for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (k.smashed || rx > k.x + k.w * 0.5 || k.x < x0 - 60 || k.x > x1 + 60) continue; put(k.kind, k.x, w.ry(k.x) - k.h - 8); }
+  for (let i = 0; i < w.obs.length; i++) { const k = w.obs[i]; if (k.smashed || rx > k.x + k.w * 0.5 || k.x < x0 - 60 || k.x > x1 + 60) continue; const ax = Math.min(k.x, k.x - k.w * 0.5 + size * 0.6); put(k.kind, ax, w.ry(ax) + size * 0.06, false, k); } // on its uphill foot (a narrow piece: centred on it)
   for (let i = 0; i < w.haz2.length; i++) { const o = w.haz2[i]; if (o.smashed || o.gone) continue;
-    if (o.giant) { if (o.st === 'wait' || (o.fam === 'cross' && rx > o.x + o.r)) continue; put(o.kind, o.x, Math.max(w.ry(o.x) - 2 * o.r - 10, yTop + 130 / s + size)); continue; } // a giant: over the ball (a crossing one: over where it crosses, from its tell on), kept under the score line when the ball's top is out of view
-    if (o.fam === 'over') { if (rx > o.x1) continue; put(o.kind, o.x0 + 14, o.under(o.x0 + 14) + size + 6); } // hanging just under the underside's uphill end: where a head would hit
-    else if (o.fam === 'grind') { if (rx > o.x0 + 20) continue; put(o.kind, o.x0 - size * 0.5 - 6, (o.line(o.x0) + w.ry(o.x0)) / 2 + size * 0.5); } // beside its front face
-    else if (o.fam === 'roll') { if (!o.rel || o.passed) continue; put(o.kind, o.x, w.ry(o.x) - 2 * o.r - 10); }
-    else { if (rx > o.x + o.ww) continue; const ph = hz2Phase(o); put(o.kind, o.x, w.ry(o.x) - o.hh - 10, !(ph.on || ph.tell)); } }
+    if (o.giant) { if (o.st === 'wait' || (o.fam === 'cross' && rx > o.x + o.r)) continue; const ax = o.x - o.r * 0.45; put(o.kind, ax, w.ry(ax) - 2, false, o); continue; } // a giant: over the ball (a crossing one: over where it crosses, from its tell on), kept under the score line when the ball's top is out of view
+    if (o.fam === 'over') { if (rx > o.x1) continue; put(o.kind, o.x0 + 14, o.under(o.x0 + 14) + size + 6, false, o); } // hanging just under the underside's uphill end: where a head would hit
+    else if (o.fam === 'grind') { if (rx > o.x0 + 20) continue; const ax = o.x0 + size * 0.2; put(o.kind, ax, w.ry(ax) + size * 0.06, false, o); } // on the foot of its front face
+    else if (o.fam === 'roll') { if (!o.rel || o.passed) continue; const ax = o.x - o.r * 0.45; put(o.kind, ax, w.ry(ax) - 2, false, o); } // on its lower front, rolling with it
+    else { if (rx > o.x + o.ww) continue; const ph = hz2Phase(o); const ax = Math.min(o.x, o.x - o.ww * 0.5 + size * 0.6); put(o.kind, ax, w.ry(ax) + size * 0.06, !(ph.on || ph.tell), o); } }
 }
 function drawWorld(P, alpha, t) {
   const w = world; const r = R;

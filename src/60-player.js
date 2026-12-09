@@ -35,7 +35,7 @@ const gauss = () => { let u = 0; let v = 0; while (u === 0) u = Math.random(); w
 const Ctl = { down: false, holdT: 0, origin: null, src: 'key', rot: 0 };
 const UPGRADES = {
   magnet: { name: 'Magnet', dur: 8, col: '#ff6b6b', blurb: 'hearts fly to you' },
-  shield: { name: 'Shield', dur: 6, col: '#7fd8ff', blurb: 'obstacles shatter on it (not holes)' }
+  shield: { name: 'Shield', dur: 6, col: '#7fd8ff', blurb: 'obstacles shatter, bad landings are saved (not holes)' }
 };
 
 function newRider(x, y, look) {
@@ -132,7 +132,7 @@ function gaugeStep(r, dt) {
   if (run.gauge < 0) { if (run.lv > 1) { run.lv--; run.gauge = gaugeSize(run.lv) * GAUGE.dropFill; run.stats.lvDowns = (run.stats.lvDowns || 0) + 1; } else run.gauge = 0; }
 }
 const gaugeFill = () => (run ? clamp(run.gauge / gaugeSize(run.lv), 0, 1) : 0);
-// a trick callout (since M3b in the upper middle of the screen): "Grab + Backflip ×2", under it "+180"
+// a trick callout (since M3b in the upper middle of the screen): "Big Air Double Backflip Grab", under it "+180"
 function callout(text, pts) {
   if (demo) return;
   const m = biomeMult();
@@ -369,10 +369,13 @@ function airStep(r, dt, holding) {
 }
 function landingTricks(r, diff) {
   const back = Math.floor((r.rot + PHYS.landTol) / TAU); const front = Math.floor((r.rotF + PHYS.landTol) / TAU); const flips = back + front; const grabs = r.airGrabs;
-  let pts = 0; const names = [];
-  if (grabs > 0) { pts += SCORE.grab * grabs; names.push(grabs > 1 ? 'Grab ×' + grabs : 'Grab'); run.stats.grabs += grabs; }
+  // [r35] one readable name for the whole air, as a rider would call it: "Big Air Double Backflip Grab", "Triple Backflip",
+  // "Huge Air", "Double Grab" (it was the parts with their numbers: "Big air 1.2 s ↑2× + Backflip")
+  let pts = 0; const times = (n) => (n <= 1 ? '' : (['', '', 'Double ', 'Triple ', 'Quad '][n] || n + '× '));
+  if (grabs > 0) { pts += SCORE.grab * grabs; run.stats.grabs += grabs; }
+  const flipNames = [];
   for (const [n, nm] of [[back, 'Backflip'], [front, 'Frontflip']]) {
-    if (n <= 0) continue; pts += SCORE.flip * n * (n + 1) / 2; names.push(n === 1 ? nm : nm + ' ×' + n);
+    if (n <= 0) continue; pts += SCORE.flip * n * (n + 1) / 2; flipNames.push(times(n) + nm);
   }
   if (flips > 0) { run.flipsTotal += flips; run.stats.flips += flips; run.stats.frontflips = (run.stats.frontflips || 0) + front; if (!demo) Sound.flip(flips); }
   if (grabs > 0 && flips > 0) { pts += SCORE.grabFlip; run.stats.grabFlips++; }
@@ -380,17 +383,26 @@ function landingTricks(r, diff) {
   const ht = Math.max(0, (r.y0 != null ? r.y0 : r.y) - (r.yTop != null ? r.yTop : r.y));
   if (r.airT >= 1.0) {
     const ap = Math.round(SCORE.airPerS * r.airT + SCORE.airPer100 * ht / 100); pts += ap;
-    names.unshift('Big air ' + r.airT.toFixed(1) + ' s' + (ht >= 140 ? ' \u2191' + Math.round(ht / 70 * 10) / 10 + '\u00d7' : ''));
     run.stats.bigAirs++; run.stats.bestAir = Math.max(run.stats.bestAir, Math.round(r.airT * 10) / 10);
   }
-  if (pts > 0) { const cats = []; if (grabs > 0) cats.push('grab'); if (back > 0) cats.push('backflip'); if (front > 0) cats.push('frontflip'); if (r.airT >= 1.0) cats.push('air'); addChain(pts, names.join(' + '), cats); callout(names.join(' + '), pts); } // [M3-N] the kinds for the gauge
+  if (pts > 0) {
+    const air = r.airT >= 3 ? 'Monster Air' : r.airT >= 2 ? 'Huge Air' : r.airT >= 1 ? 'Big Air' : '';
+    const grabName = grabs <= 0 ? '' : flipNames.length ? (grabs > 1 ? grabs + ' Grabs' : 'Grab') : times(grabs) + 'Grab';
+    const name = [air, flipNames.join(' + '), grabName].filter(Boolean).join(' ');
+    const cats = []; if (grabs > 0) cats.push('grab'); if (back > 0) cats.push('backflip'); if (front > 0) cats.push('frontflip'); if (r.airT >= 1.0) cats.push('air'); addChain(pts, name, cats); callout(name, pts); } // [M3-N] the kinds for the gauge
   if (Math.abs(diff) < PHYS.perfectTol && r.airT > 0.45) addChain(SCORE.perfect, 'Clean');
   r.airGrabs = 0;
   return flips;
 }
 function land(r, gy) {
-  const w = world; const th = Math.atan(w.slope(r.x)); const diff = wrapAng(r.ang - th);
-  if (Math.abs(diff) > PHYS.landTol) { r.y = gy; crash(r, 'land'); return; }
+  const w = world; const th = Math.atan(w.slope(r.x)); let diff = wrapAng(r.ang - th);
+  if (Math.abs(diff) > PHYS.landTol) {
+    if (upKind() !== 'shield') { r.y = gy; crash(r, 'land'); return; }
+    // [r35] the shield also saves a trick landed off its feet: the rider is set upright, as a sloppy landing (the chain is
+    // lost, flips that were completed still count); it keeps the shield for the rest of its time, as obstacles do
+    diff = Math.sign(diff) * PHYS.landTol; run.stats.effects.shieldSaves = (run.stats.effects.shieldSaves || 0) + 1; run.stats.effects.shield++;
+    if (!demo) { Sound.smash(); popup('Saved!', r.x, r.y - 70, '#7fd8ff'); shake = Math.max(shake, 3); }
+  }
   const flips = landingTricks(r, diff);
   if (r.overGap && r.overGap.kind !== 'kick') { addChain(SCORE.gap, 'Gap'); const k = r.overGap.kind; run.stats.gapsCleared[k] = (run.stats.gapsCleared[k] || 0) + 1; }
   r.overGap = null;
@@ -603,7 +615,7 @@ const OPEN_FALLS = ['canyon', 'crevasse', 'lava', 'stream', 'inlet', 'harbour', 
 function crash(r, kind) {
   if (r.crashed) return;
   if (run) { const o = world.obs.filter((q) => Math.abs(q.x - r.x) < 200).sort((a, b) => Math.abs(a.x - r.x) - Math.abs(b.x - r.x))[0]; run.stats.crashInfo = { kind, t: +run.t.toFixed(2), x: Math.round(r.x), grounded: r.grounded, airT: +r.airT.toFixed(2), vx: Math.round(r.vx), vy: Math.round(r.vy), v: Math.round(r.s), sinceControl: +(run.t - run.lastControlT).toFixed(2), jumped: !!r.jumped, obs: o ? { dx: Math.round(o.x - r.x), h: Math.round(o.h), w: Math.round(o.w) } : null, pat: world.patX.filter((q) => q[0] <= r.x).slice(-3).map((q) => q[1]).join(' > ') }; } // (round 18) what happened, for the batch report
-  loseChain('Crash', r.x, r.y);
+  loseChain('Crash', r.x, r.y); if (run) run.callout = null; // [r35] no trick name over the wipeout
   r.crashed = true; r.crashT = 0; r.crashKind = kind; r.att = null; r.skiFrom = null;
   r.cx = r.x; r.cy = r.y - 16; r.cvx = Math.max(r.vx * 0.6, 120); r.cvy = Math.min(r.vy, 0) - (OPEN_FALLS.includes(kind) ? 0 : 320); r.cang = r.ang; r.cav = -8 - Math.random() * 5;
   r.board = { x: r.x, y: r.y, vx: r.vx * 0.9 + 80, vy: -480, a: r.ang, av: 11 };

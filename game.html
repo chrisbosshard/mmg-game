@@ -72,10 +72,10 @@ button { cursor: pointer; }
   font-family: var(--font-ui); font-weight: 900; font-size: calc(var(--ph) * 0.3); line-height: 1; letter-spacing: 0.03em; text-transform: uppercase;
   color: var(--teal-ink); white-space: nowrap; transition: transform .12s ease, filter .12s ease;
 }
-.btn:not(.primary) { padding-top: 0; padding-bottom: calc(var(--ph) * 0.08); height: calc(var(--ph) * 0.84); }
+.btn:not(.primary) { padding-top: calc(var(--ph) * 0.03); padding-bottom: 0; height: calc(var(--ph) * 0.84); } /* [r35] the letters on the middle of the snow face (they sat 0.05 ph high) */
 .btn.primary {
   border-image: url(art/ui/button-continue.svg) 0 130 fill / 0 calc(var(--ph) * 130 / 126) / 0 stretch;
-  color: var(--snow); padding-top: calc(var(--ph) * 0.24);
+  color: var(--snow); padding-top: calc(var(--ph) * 0.11); /* [r35] the letters on the middle of the coral face under the cap (0.24 put them 0.065 ph low) */
   /* snow letters with a dark rust edge, as the mockup draws them (the letter against its edge 8:1; see the hand-back) */
   -webkit-text-stroke: calc(var(--ph) * 0.034) var(--coral-ink); paint-order: stroke fill; text-shadow: 0 2px 0 rgba(122, 53, 36, 0.45);
 }
@@ -142,7 +142,7 @@ button { cursor: pointer; }
 .wm-sub { --th: 36px; margin-top: 6px; text-transform: uppercase; letter-spacing: 0.06em; font-size: 13px; }
 .title-bottom { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; max-width: 900px; }
 .title-actions { display: flex; gap: 14px; justify-content: center; align-items: center; width: 100%; flex-wrap: wrap; }
-.title-actions .btn.primary { min-width: 230px; }
+.title-actions .btn.primary { min-width: 230px; position: relative; top: calc(var(--ph) * -0.055); } /* [r35] in the row: its coral face and its letters on one line with the snow buttons' faces and letters */
 .title-notes { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .title-notes .tag { --th: 32px; font-weight: 500; font-size: 12.5px; max-width: min(92vw, 640px); }
 #scr-title .scheme-help { white-space: normal; height: auto; min-height: 32px; text-align: center; padding-top: 7px; padding-bottom: 9px; border-image-width: 0 36px; line-height: 1.35; }
@@ -154,7 +154,7 @@ button { cursor: pointer; }
   .wm-name { --ph: 84px; font-size: 32px; min-width: 300px; }
   .title-actions { flex-direction: column; gap: 6px; }
   .title-actions .btn { width: min(100%, 320px); }
-  .title-actions .btn.primary { --ph: 70px; }
+  .title-actions .btn.primary { --ph: 70px; top: 0; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
   .wm-name { --ph: 74px; }
